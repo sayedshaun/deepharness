@@ -123,13 +123,17 @@ A Pydantic model's `Model.model_json_schema()` works as the schema; check the re
 
 | Provider | Sent as |
 | --- | --- |
-| `OpenAI` and every gateway | `response_format: {"type": "json_schema", "json_schema": {"name": "output", "schema": ..., "strict": true}}` |
+| `OpenAI` and every gateway | `response_format: {"type": "json_schema", "json_schema": {"name": "output", "schema": ...}}` |
 | `Gemini` | `generationConfig.responseMimeType: "application/json"` and `responseJsonSchema` |
 | `Anthropic` | `output_config: {"format": {"type": "json_schema", "schema": ...}}` |
 
 Leave it out and no such field is sent: the request is byte-for-byte what it was before.
-OpenAI's strict mode and Anthropic both want `"additionalProperties": false` on every object
-and every property listed in `required`; llama.cpp and vLLM accept the schema as written. Each
+llama.cpp and vLLM turn the schema into a grammar as written. OpenAI itself treats it as a hint
+unless the provider is built with `OpenAI(..., strict_schema=True)`, which sends
+`"strict": true` and has OpenAI enforce it. Strict mode — like Anthropic, which always
+enforces — wants `"additionalProperties": false` on every object and every property listed in
+`required`, which a Pydantic model with an optional field does not satisfy; that is why it is
+off by default. Each
 vendor supports its own subset of JSON Schema, and a schema it cannot use comes back as a
 `ProviderError` from the vendor rather than an unconstrained answer.
 
