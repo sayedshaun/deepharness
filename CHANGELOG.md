@@ -3,7 +3,12 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
-## Unreleased
+## 0.4.0 — 2026-12-05
+
+The release that leaves applications to the application: deepharness ships the primitives
+agents are built from — sandboxes, observability events, structured output — rather than
+ready-made tools and agents, and its providers fix how they treat a caller's client, Gemini's
+system prompt and Anthropic's reasoning.
 
 ### Breaking
 
