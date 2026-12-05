@@ -3,6 +3,15 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
+## Unreleased
+
+### Fixed
+
+- `OpenAI` no longer sends `"strict": true` with an `output_schema`, which made OpenAI reject
+  any schema with an optional field or without `"additionalProperties": false` — most Pydantic
+  models. Strict mode is now opt-in with `OpenAI(..., strict_schema=True)`, for gateways too;
+  llama.cpp and vLLM enforce the schema as a grammar either way.
+
 ## 0.4.0 — 2026-12-05
 
 The release that leaves applications to the application: deepharness ships the primitives

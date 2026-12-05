@@ -1150,8 +1150,26 @@ async def test_openai_sends_an_output_schema_as_response_format():
 
     assert client.post.await_args.kwargs["json"]["response_format"] == {
         "type": "json_schema",
-        "json_schema": {"name": "output", "schema": ARTICLE, "strict": True},
+        "json_schema": {"name": "output", "schema": ARTICLE},
     }
+
+
+async def test_openai_asks_for_strict_mode_when_told_to():
+    client = make_client({"choices": [{"message": {"content": "{}"}}]})
+    provider = OpenAI(model="gpt-test", client=client, strict_schema=True)
+
+    await provider.agenerate(HELLO, output_schema=ARTICLE)
+
+    json_schema = client.post.await_args.kwargs["json"]["response_format"]
+    assert json_schema["json_schema"]["strict"] is True
+
+
+def test_gateways_take_strict_schema():
+    body = Groq("llama-test", api_key="k", strict_schema=True).payload(
+        [], None, output_schema=ARTICLE
+    )
+
+    assert body.to_json()["response_format"]["json_schema"]["strict"] is True
 
 
 async def test_openai_without_an_output_schema_sends_no_response_format():

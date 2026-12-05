@@ -497,7 +497,7 @@ CompletionResponse(
 | Class | Signature |
 | --- | --- |
 | `Anthropic` | `Anthropic(model: str, api_key: str \| None = None, max_tokens: int = 4096, *, reasoning_effort=None, cache_prompt: bool = False, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
-| `OpenAI` | `OpenAI(model: str, api_key: str \| None = None, *, base_url: str \| None = None, temperature: float \| None = None, reasoning_effort=None, stream_usage: bool = True, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
+| `OpenAI` | `OpenAI(model: str, api_key: str \| None = None, *, base_url: str \| None = None, temperature: float \| None = None, reasoning_effort=None, stream_usage: bool = True, strict_schema: bool = False, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
 | `Gemini` | `Gemini(model: str, api_key: str \| None = None, *, reasoning_effort=None, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
 
 `api_key` falls back to the vendor's standard environment variable when omitted:
