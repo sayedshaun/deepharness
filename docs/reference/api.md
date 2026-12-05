@@ -500,7 +500,8 @@ CompletionResponse(
 `api_key` falls back to the vendor's standard environment variable when omitted:
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY` (or `GOOGLE_API_KEY`).
 
-`client=`/`sync_client=` inject your own `httpx` clients — a mock transport in tests.
+`client=`/`sync_client=` inject your own `httpx` clients — a mock transport in tests. You own
+them: closing the provider leaves them open, so close them yourself when you are done.
 
 `max_concurrency` caps that provider's in-flight requests, held across retries and for a
 stream's whole body — a fan-out of agents otherwise opens one connection per branch.

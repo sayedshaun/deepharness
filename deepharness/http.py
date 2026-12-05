@@ -81,6 +81,10 @@ class HTTPClient:
     errors, and connection-level errors - honoring a Retry-After header when the
     server sends one. Whatever still fails after the last attempt surfaces as a
     ProviderError, so a caller has one exception type to handle rather than two.
+
+    A client passed as client= or sync_client= belongs to the caller, who may
+    share it with other providers or their own code: closing this object leaves
+    it open, and the caller closes it when they are done with it.
     """
 
     __slots__ = (
@@ -89,6 +93,7 @@ class HTTPClient:
         "_config",
         "_gates",
         "_max_concurrency",
+        "_owns_sync_client",
         "_sync_client",
     )
 
@@ -111,6 +116,7 @@ class HTTPClient:
         # below: its pooled connections belong to the loop that opened them, so
         # a second asyncio.run() reusing them fails with "Event loop is closed".
         self._clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+        self._owns_sync_client = sync_client is None
         self._sync_client = sync_client or httpx.Client(**self._config)
         if max_concurrency is not None and max_concurrency < 1:
             raise ConfigurationError(
@@ -130,21 +136,22 @@ class HTTPClient:
 
         A pool opened in an earlier, now closed loop cannot be closed from
         this one; its connections died with that loop and it is just dropped.
+        A caller's own clients are left open.
         """
-        if self._client is not None:
-            await self._client.aclose()
         client = self._clients.pop(asyncio.get_running_loop(), None)
         if client is not None:
             await client.aclose()
-        self._sync_client.close()
+        self.close()
 
     def close(self) -> None:
         """Release the sync client's pool.
 
         Only the sync half: closing the async client needs a running event loop,
         so a caller outside one can still clean up what generate() opened.
+        A caller's own sync client is left open.
         """
-        self._sync_client.close()
+        if self._owns_sync_client:
+            self._sync_client.close()
 
     def _async_client(self) -> httpx.AsyncClient:
         """The async client for the running loop; a caller's own is used as given."""

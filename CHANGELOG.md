@@ -7,6 +7,9 @@ breaking change raises the minor version.
 
 ### Breaking
 
+- Closing a provider (`aclose()` or `close()`) no longer closes an `httpx` client you passed as
+  `client=` or `sync_client=`, so one client can be shared between providers and your own code.
+  If you relied on the provider closing it, close it yourself.
 - An approval pause no longer carries made-up wording: `PendingHumanInput.question` is empty for
   a `requires_approval` call, which is already described by `name` and `arguments`, and now
   defaults to `""`. A rejected call's result is "Not run: this call was rejected." rather than
