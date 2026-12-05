@@ -596,6 +596,51 @@ async def test_gemini_sends_thinking_budget():
     assert sent_json["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 4096
 
 
+async def test_gemini_sends_system_messages_as_system_instruction():
+    client = make_client({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})
+    provider = Gemini(model="gemini-test", client=client)
+
+    await provider.agenerate(
+        [
+            {"role": "system", "content": "Be brief."},
+            {"role": "system", "content": "Answer in French."},
+            {"role": "user", "content": "hi"},
+        ]
+    )
+
+    sent_json = client.post.await_args.kwargs["json"]
+    assert sent_json["systemInstruction"] == {
+        "parts": [{"text": "Be brief.\nAnswer in French."}]
+    }
+    assert sent_json["contents"] == [{"role": "user", "parts": [{"text": "hi"}]}]
+
+
+async def test_gemini_without_a_system_message_sends_no_system_instruction():
+    client = make_client({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})
+    provider = Gemini(model="gemini-test", client=client)
+
+    await provider.agenerate([{"role": "user", "content": "hi"}])
+
+    assert "systemInstruction" not in client.post.await_args.kwargs["json"]
+
+
+async def test_gemini_stream_sends_system_instruction():
+    client = make_async_stream_client(
+        ['data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}']
+    )
+    provider = Gemini(model="gemini-test", client=client)
+
+    messages = [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "hi"},
+    ]
+    [chunk async for chunk in provider.astream(messages)]
+
+    sent_json = client.stream.call_args.kwargs["json"]
+    assert sent_json["systemInstruction"] == {"parts": [{"text": "Be brief."}]}
+    assert sent_json["contents"] == [{"role": "user", "parts": [{"text": "hi"}]}]
+
+
 async def test_gemini_reconstructs_assistant_function_call_turn_and_result():
     client = make_client({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})
     provider = Gemini(model="gemini-test", client=client)

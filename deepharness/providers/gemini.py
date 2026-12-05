@@ -18,12 +18,12 @@ from .base import (
     token_usage,
     without_none,
 )
-from .content import Document, Image, Text, Thinking, merge, parse
+from .content import Document, Image, Text, Thinking, merge, parse, text_of
 from .rest import RestCompletions, RestLLM
 from .wire import Usage, clip, finish_reason_from, usage_from
 
 _BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-_ROLE_MAP = {"assistant": "model", "system": "user", "user": "user"}
+_ROLE_MAP = {"assistant": "model", "user": "user"}
 _ENV_KEYS = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 _FINISH_REASONS: dict[str, FinishReason] = {
     "STOP": "stop",
@@ -43,9 +43,15 @@ stopped for a reason that is not "the model was done"."""
 @dataclass(slots=True)
 class GeminiPayload:
     """Request body for :generateContent / :streamGenerateContent, with unset
-    optional fields dropped rather than sent as null."""
+    optional fields dropped rather than sent as null.
+
+    The system prompt travels in systemInstruction, not as a turn in contents:
+    sent as a user turn it carries no more weight than the user content after
+    it.
+    """
 
     contents: list[dict[str, Any]]
+    systemInstruction: dict[str, Any] | None = None
     tools: list[dict[str, Any]] | None = None
     generationConfig: dict[str, Any] | None = None
 
@@ -119,8 +125,10 @@ def _build_payload(
     if reasoning_effort:
         budget = ReasoningLevel(reasoning_effort).budget
         generation_config = {"thinkingConfig": {"thinkingBudget": budget}}
+    system = [text_of(m.get("content")) for m in messages if m["role"] == "system"]
     return GeminiPayload(
-        contents=[_to_gemini_content(m) for m in messages],
+        contents=[_to_gemini_content(m) for m in messages if m["role"] != "system"],
+        systemInstruction={"parts": [{"text": "\n".join(system)}]} if system else None,
         tools=[_to_gemini_tool(t) for t in tools] if tools else None,
         generationConfig=generation_config,
     )
