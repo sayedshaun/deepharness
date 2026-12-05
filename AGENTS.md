@@ -197,6 +197,17 @@ Do not scatter raw HTTP calls throughout the application. Reuse clients where ap
 - `refactor: rename database models`
 - `fix: improve error handling`
 
+## Releases
+
+- Do not cut a release after every change. Merge finished work into `main` and let it collect
+  under `## Unreleased` in `CHANGELOG.md`.
+- Release only when the user asks for one, once enough has gathered for a stable version.
+- Choose the version from the changelog: while the major version is `0`, a breaking change
+  raises the minor version; anything else raises the patch version.
+- A release is one PR that sets the version in `pyproject.toml` and turns `## Unreleased` into
+  `## X.Y.Z — YYYY-MM-DD`. Once it is merged, publish a GitHub release tagged `vX.Y.Z` on that
+  commit, with the changelog section as its notes; publishing it uploads the package to PyPI.
+
 ## Before Finishing
 
 - Code is formatted and linted (`make fmt`)
