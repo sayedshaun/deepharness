@@ -126,9 +126,9 @@ rate-limits itself; the cap is held across retries and for a stream's whole body
 in-flight requests are what a rate limiter counts.
 
 !!! note "Anthropic's wire format"
-    Anthropic differs more from Gemini/OpenAI than they differ from each other: the system
-    prompt is a separate top-level field, and there's no `role: "tool"` — tool calls/results
-    become content blocks instead. `Message` carries the vendor's call id under the hood, so
+    Anthropic differs more from Gemini/OpenAI than they differ from each other: there's no
+    `role: "tool"` — tool calls/results become content blocks instead. Like Gemini, it takes
+    the system prompt as a separate top-level field rather than a message. `Message` carries the vendor's call id under the hood, so
     this round-trips correctly across turns for all three providers.
 
 ## Wrapping a provider
