@@ -110,6 +110,7 @@ class OpenAI(RestLLM):
         stream_usage: bool = True,
         client: httpx.AsyncClient | None = None,
         sync_client: httpx.Client | None = None,
+        timeout: httpx.Timeout | float | None = None,
         max_concurrency: int | None = None,
     ):
         if api_key is None and self.env_key:
@@ -125,6 +126,7 @@ class OpenAI(RestLLM):
             headers=headers,
             client=client,
             sync_client=sync_client,
+            timeout=timeout,
             max_concurrency=max_concurrency,
         )
         self._rest = RestCompletions(self._http, self)

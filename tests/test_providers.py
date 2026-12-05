@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
 from deepharness.providers.anthropic import Anthropic, AnthropicStream
@@ -1096,3 +1097,10 @@ async def test_a_provider_that_reports_no_cache_counts_zero():
     usage = (await provider.agenerate([{"role": "user", "content": "hi"}])).usage
 
     assert (usage.cached_tokens, usage.cache_write_tokens) == (0, 0)
+
+
+@pytest.mark.parametrize("provider_class", [OpenAI, Gemini, Anthropic])
+def test_provider_passes_its_timeout_to_its_http_client(provider_class):
+    provider = provider_class("model-test", api_key="key", timeout=12.0)
+
+    assert provider._http._sync().timeout == httpx.Timeout(12.0)
