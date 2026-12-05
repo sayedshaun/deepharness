@@ -27,6 +27,8 @@ breaking change raises the minor version.
 
 ### Added
 
+- `OpenAI`, `Gemini` and `Anthropic` (and the gateways built on `OpenAI`) take `timeout=`,
+  an `httpx.Timeout` or seconds, instead of always using the 600 s default.
 - `deepharness.sandbox`, for running commands: `Bubblewrap` (Linux namespaces), used as `with`
   or `async with`, with `box.run(command, timeout)` called by the tools you write and by graph
   nodes directly. It makes the workspace the only writable host path (read-only with
