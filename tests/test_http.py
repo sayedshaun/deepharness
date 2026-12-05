@@ -101,14 +101,14 @@ def test_post_sync_retries_on_429_then_succeeds():
 def test_clients_get_a_timeout_long_enough_for_a_completion():
     http = HTTPClient("https://example.com")
 
-    assert http._sync_client.timeout == DEFAULT_TIMEOUT
+    assert http._sync().timeout == DEFAULT_TIMEOUT
     assert DEFAULT_TIMEOUT.read is not None and DEFAULT_TIMEOUT.read > 60
 
 
 def test_explicit_timeout_is_passed_through():
     http = HTTPClient("https://example.com", timeout=12.0)
 
-    assert http._sync_client.timeout == httpx.Timeout(12.0)
+    assert http._sync().timeout == httpx.Timeout(12.0)
 
 
 async def test_post_retries_transport_errors_then_succeeds():
@@ -164,7 +164,7 @@ async def test_retry_after_is_capped(monkeypatch):
 async def test_aclose_releases_both_pools_it_created():
     http = HTTPClient("https://example.com")
     client = http._async_client()
-    sync_client = http._sync_client
+    sync_client = http._sync()
 
     await http.aclose()
 
@@ -186,6 +186,21 @@ async def test_aclose_leaves_a_callers_clients_open():
     assert response.status_code == 200
     await client.aclose()
     sync_client.close()
+
+
+async def test_async_use_opens_no_sync_client():
+    http = HTTPClient(
+        "https://example.com",
+        client=httpx.AsyncClient(
+            base_url="https://example.com",
+            transport=httpx.MockTransport(lambda request: httpx.Response(200)),
+        ),
+    )
+
+    await http.post("/thing")
+    await http.aclose()
+
+    assert http._sync_client is None
 
 
 def test_close_leaves_a_callers_sync_client_open():

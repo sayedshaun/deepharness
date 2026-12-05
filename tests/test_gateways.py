@@ -9,12 +9,8 @@ def test_groq_uses_its_own_base_url_and_env_key(monkeypatch):
 
     provider = Groq("llama-3.3-70b-versatile")
 
-    assert (
-        str(provider._http._sync_client.base_url) == "https://api.groq.com/openai/v1/"
-    )
-    assert (
-        provider._http._sync_client.headers["authorization"] == "Bearer test-groq-key"
-    )
+    assert str(provider._http._sync().base_url) == "https://api.groq.com/openai/v1/"
+    assert provider._http._sync().headers["authorization"] == "Bearer test-groq-key"
 
 
 def test_explicit_api_key_overrides_env(monkeypatch):
@@ -22,7 +18,7 @@ def test_explicit_api_key_overrides_env(monkeypatch):
 
     provider = Groq("llama-3.3-70b-versatile", api_key="explicit-key")
 
-    assert provider._http._sync_client.headers["authorization"] == "Bearer explicit-key"
+    assert provider._http._sync().headers["authorization"] == "Bearer explicit-key"
 
 
 def test_local_gateway_has_no_env_lookup_and_no_auth_header(monkeypatch):
@@ -32,8 +28,8 @@ def test_local_gateway_has_no_env_lookup_and_no_auth_header(monkeypatch):
 
     provider = Ollama("llama3")
 
-    assert str(provider._http._sync_client.base_url) == "http://localhost:11434/v1/"
-    assert "authorization" not in provider._http._sync_client.headers
+    assert str(provider._http._sync().base_url) == "http://localhost:11434/v1/"
+    assert "authorization" not in provider._http._sync().headers
 
 
 def test_base_url_param_overrides_default(monkeypatch):
@@ -41,7 +37,7 @@ def test_base_url_param_overrides_default(monkeypatch):
 
     provider = Groq("llama-3.3-70b-versatile", base_url="https://custom.internal/v1")
 
-    assert str(provider._http._sync_client.base_url) == "https://custom.internal/v1/"
+    assert str(provider._http._sync().base_url) == "https://custom.internal/v1/"
 
 
 def test_temperature_is_forwarded_to_the_request():
@@ -71,12 +67,12 @@ def test_llamacpp_defaults_to_the_llama_server_port(monkeypatch):
 
     provider = LlamaCpp("qwen3-4b")
 
-    assert str(provider._http._sync_client.base_url) == "http://localhost:8080/v1/"
-    assert "authorization" not in provider._http._sync_client.headers
+    assert str(provider._http._sync().base_url) == "http://localhost:8080/v1/"
+    assert "authorization" not in provider._http._sync().headers
 
 
 def test_llamacpp_accepts_a_remote_base_url():
     """llama-server behind a tunnel or reverse proxy is the same wire format."""
     provider = LlamaCpp("qwen3-4b", base_url="https://llm.example/v1")
 
-    assert str(provider._http._sync_client.base_url) == "https://llm.example/v1/"
+    assert str(provider._http._sync().base_url) == "https://llm.example/v1/"

@@ -792,7 +792,7 @@ def test_anthropic_reads_its_api_key_from_the_environment(monkeypatch):
 
     provider = Anthropic(model="claude-test", client=AsyncMock())
 
-    assert provider._http._sync_client.headers["x-api-key"] == "from-env"
+    assert provider._http._sync().headers["x-api-key"] == "from-env"
 
 
 async def test_gemini_sends_its_api_key_as_a_header(monkeypatch):
@@ -804,7 +804,7 @@ async def test_gemini_sends_its_api_key_as_a_header(monkeypatch):
 
     provider = Gemini(model="gemini-test", api_key="secret", client=client)
 
-    assert provider._http._sync_client.headers["x-goog-api-key"] == "secret"
+    assert provider._http._sync().headers["x-goog-api-key"] == "secret"
     await provider.agenerate([{"role": "user", "content": "hi"}])
     assert "params" not in client.post.await_args.kwargs
 
@@ -815,7 +815,7 @@ def test_gemini_reads_its_api_key_from_the_environment(monkeypatch):
 
     provider = Gemini(model="gemini-test", client=AsyncMock())
 
-    assert provider._http._sync_client.headers["x-goog-api-key"] == "from-env"
+    assert provider._http._sync().headers["x-goog-api-key"] == "from-env"
 
 
 async def test_openai_can_stop_asking_for_streamed_usage():
@@ -980,13 +980,13 @@ def test_openai_sends_no_auth_header_without_a_key(monkeypatch):
 
     provider = OpenAI(model="local", api_key="")
 
-    assert "authorization" not in provider._http._sync_client.headers
+    assert "authorization" not in provider._http._sync().headers
 
 
 def test_openai_still_sends_a_key_when_given_one():
     provider = OpenAI(model="gpt-test", api_key="secret")
 
-    assert provider._http._sync_client.headers["authorization"] == "Bearer secret"
+    assert provider._http._sync().headers["authorization"] == "Bearer secret"
 
 
 async def test_anthropic_puts_a_cache_breakpoint_on_the_prompt_and_tools():

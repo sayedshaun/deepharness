@@ -116,8 +116,10 @@ class HTTPClient:
         # below: its pooled connections belong to the loop that opened them, so
         # a second asyncio.run() reusing them fails with "Event loop is closed".
         self._clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+        # Made on first use, so a caller who only awaits never opens a
+        # sync pool they would also have to close.
         self._owns_sync_client = sync_client is None
-        self._sync_client = sync_client or httpx.Client(**self._config)
+        self._sync_client = sync_client
         if max_concurrency is not None and max_concurrency < 1:
             raise ConfigurationError(
                 f"max_concurrency must be at least 1 when set, got {max_concurrency}"
@@ -150,8 +152,14 @@ class HTTPClient:
         so a caller outside one can still clean up what generate() opened.
         A caller's own sync client is left open.
         """
-        if self._owns_sync_client:
+        if self._owns_sync_client and self._sync_client is not None:
             self._sync_client.close()
+
+    def _sync(self) -> httpx.Client:
+        """The sync client, made on the first sync request."""
+        if self._sync_client is None:
+            self._sync_client = httpx.Client(**self._config)
+        return self._sync_client
 
     def _async_client(self) -> httpx.AsyncClient:
         """The async client for the running loop; a caller's own is used as given."""
@@ -213,7 +221,7 @@ class HTTPClient:
     def post_sync(self, url: str, **kwargs: Any) -> httpx.Response:
         for attempt in range(_MAX_ATTEMPTS):
             try:
-                response = self._sync_client.post(url, **kwargs)
+                response = self._sync().post(url, **kwargs)
             except httpx.TransportError as exc:
                 if attempt == _MAX_RETRIES:
                     raise _transport_failure(url, exc) from exc
@@ -280,7 +288,7 @@ class HTTPClient:
         for attempt in range(_MAX_ATTEMPTS):
             delay = None
             try:
-                with self._sync_client.stream(method, url, **kwargs) as response:
+                with self._sync().stream(method, url, **kwargs) as response:
                     if (
                         response.status_code in _RETRYABLE_STATUS_CODES
                         and attempt < _MAX_RETRIES
