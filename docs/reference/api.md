@@ -416,12 +416,15 @@ Every provider below implements the same interface:
 
 | Method | Returns |
 | --- | --- |
-| `await agenerate(messages: list[dict], *, tools: list[dict] \| None = None)` | `CompletionResponse` |
-| `generate(messages: list[dict], *, tools: list[dict] \| None = None)` | `CompletionResponse` |
-| `async for event in astream_events(messages, *, tools=None)` | `TextDelta`/`ThinkingDelta`, then `Completed(response)` |
-| `for event in stream_events(messages, *, tools=None)` | `TextDelta`/`ThinkingDelta`, then `Completed(response)` |
-| `async for chunk in astream(messages, *, tools=None)` | text deltas (filters the above) |
-| `for chunk in stream(messages, *, tools=None)` | text deltas |
+| `await agenerate(messages: list[dict], *, tools: list[dict] \| None = None, output_schema: dict \| None = None)` | `CompletionResponse` |
+| `generate(messages: list[dict], *, tools: list[dict] \| None = None, output_schema: dict \| None = None)` | `CompletionResponse` |
+| `async for event in astream_events(messages, *, tools=None, output_schema=None)` | `TextDelta`/`ThinkingDelta`, then `Completed(response)` |
+| `for event in stream_events(messages, *, tools=None, output_schema=None)` | `TextDelta`/`ThinkingDelta`, then `Completed(response)` |
+| `async for chunk in astream(messages, *, tools=None, output_schema=None)` | text deltas (filters the above) |
+| `for chunk in stream(messages, *, tools=None, output_schema=None)` | text deltas |
+
+`output_schema` is a JSON Schema the reply must match, enforced by the vendor; see
+[Structured output](../guide/providers.md#structured-output).
 
 A streaming turn ends with `Completed`, carrying the assembled `CompletionResponse` — tool
 calls included, reassembled from however the vendor fragmented them. `agenerate`/`generate` are
