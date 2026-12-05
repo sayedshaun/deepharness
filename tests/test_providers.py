@@ -1104,3 +1104,93 @@ def test_provider_passes_its_timeout_to_its_http_client(provider_class):
     provider = provider_class("model-test", api_key="key", timeout=12.0)
 
     assert provider._http._sync().timeout == httpx.Timeout(12.0)
+
+
+HELLO = [{"role": "user", "content": "hi"}]
+
+ARTICLE = {
+    "type": "object",
+    "properties": {"title": {"type": "string"}},
+    "required": ["title"],
+    "additionalProperties": False,
+}
+
+
+async def test_openai_sends_an_output_schema_as_response_format():
+    client = make_client({"choices": [{"message": {"content": "{}"}}]})
+    provider = OpenAI(model="gpt-test", client=client)
+
+    await provider.agenerate(HELLO, output_schema=ARTICLE)
+
+    assert client.post.await_args.kwargs["json"]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "output", "schema": ARTICLE, "strict": True},
+    }
+
+
+async def test_openai_without_an_output_schema_sends_no_response_format():
+    client = make_client({"choices": [{"message": {"content": "hi"}}]})
+    provider = OpenAI(model="gpt-test", client=client)
+
+    await provider.agenerate(HELLO)
+
+    assert "response_format" not in client.post.await_args.kwargs["json"]
+
+
+async def test_openai_stream_sends_an_output_schema():
+    client = make_async_stream_client(
+        ['data: {"choices":[{"delta":{"content":"{}"}}]}', "data: [DONE]"]
+    )
+    provider = OpenAI(model="gpt-test", client=client)
+
+    [chunk async for chunk in provider.astream(HELLO, output_schema=ARTICLE)]
+
+    body = client.stream.call_args.kwargs["json"]
+    assert body["response_format"]["json_schema"]["schema"] == ARTICLE
+
+
+def test_gateways_send_an_output_schema():
+    body = Groq("llama-test", api_key="k").payload([], None, output_schema=ARTICLE)
+
+    assert body.to_json()["response_format"]["json_schema"]["schema"] == ARTICLE
+
+
+async def test_gemini_maps_an_output_schema_to_a_json_response():
+    client = make_client({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+    provider = Gemini(model="gemini-test", client=client, reasoning_effort="low")
+
+    await provider.agenerate(HELLO, output_schema=ARTICLE)
+
+    config = client.post.await_args.kwargs["json"]["generationConfig"]
+    assert config["responseMimeType"] == "application/json"
+    assert config["responseJsonSchema"] == ARTICLE
+    assert "thinkingConfig" in config
+
+
+async def test_gemini_without_an_output_schema_sends_no_generation_config():
+    client = make_client({"candidates": [{"content": {"parts": [{"text": "hi"}]}}]})
+    provider = Gemini(model="gemini-test", client=client)
+
+    await provider.agenerate(HELLO)
+
+    assert "generationConfig" not in client.post.await_args.kwargs["json"]
+
+
+async def test_anthropic_maps_an_output_schema_to_output_config():
+    client = make_client({"content": [{"type": "text", "text": "{}"}]})
+    provider = Anthropic(model="claude-test", client=client)
+
+    await provider.agenerate(HELLO, output_schema=ARTICLE)
+
+    assert client.post.await_args.kwargs["json"]["output_config"] == {
+        "format": {"type": "json_schema", "schema": ARTICLE}
+    }
+
+
+async def test_anthropic_without_an_output_schema_sends_no_output_config():
+    client = make_client({"content": [{"type": "text", "text": "hi"}]})
+    provider = Anthropic(model="claude-test", client=client)
+
+    await provider.agenerate(HELLO)
+
+    assert "output_config" not in client.post.await_args.kwargs["json"]

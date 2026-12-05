@@ -28,7 +28,14 @@ from dataclasses import replace
 from typing import Any
 
 from ..errors import ConfigurationError, ProviderError
-from .base import LLM, Completed, CompletionResponse, StreamEvent, as_deltas
+from .base import (
+    LLM,
+    Completed,
+    CompletionResponse,
+    StreamEvent,
+    as_deltas,
+    schema_kwargs,
+)
 
 
 class Wrapping(LLM):
@@ -54,24 +61,33 @@ class Wrapping(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        return await self._inner.agenerate(messages, tools=tools)
+        return await self._inner.agenerate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        return self._inner.generate(messages, tools=tools)
+        return self._inner.generate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
     async def astream_events(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        async for event in self._inner.astream_events(messages, tools=tools):
+        async for event in self._inner.astream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             yield event
 
     def stream_events(
@@ -79,8 +95,11 @@ class Wrapping(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
-        yield from self._inner.stream_events(messages, tools=tools)
+        yield from self._inner.stream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
     async def aclose(self) -> None:
         """Close the provider underneath, if it holds anything to close.
@@ -132,11 +151,14 @@ class Fallback(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         last: BaseException | None = None
         for model in self._models:
             try:
-                return await model.agenerate(messages, tools=tools)
+                return await model.agenerate(
+                    messages, tools=tools, **schema_kwargs(output_schema)
+                )
             except self._on as exc:
                 last = exc
         raise self._exhausted(last)
@@ -146,11 +168,14 @@ class Fallback(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         last: BaseException | None = None
         for model in self._models:
             try:
-                return model.generate(messages, tools=tools)
+                return model.generate(
+                    messages, tools=tools, **schema_kwargs(output_schema)
+                )
             except self._on as exc:
                 last = exc
         raise self._exhausted(last)
@@ -160,12 +185,15 @@ class Fallback(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         last: BaseException | None = None
         for model in self._models:
             started = False
             try:
-                async for event in model.astream_events(messages, tools=tools):
+                async for event in model.astream_events(
+                    messages, tools=tools, **schema_kwargs(output_schema)
+                ):
                     started = True
                     yield event
                 return
@@ -180,12 +208,15 @@ class Fallback(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
         last: BaseException | None = None
         for model in self._models:
             started = False
             try:
-                for event in model.stream_events(messages, tools=tools):
+                for event in model.stream_events(
+                    messages, tools=tools, **schema_kwargs(output_schema)
+                ):
                     started = True
                     yield event
                 return
@@ -267,12 +298,15 @@ class Caching(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        key = _fingerprint(messages, tools)
+        key = _fingerprint(messages, tools, output_schema)
         hit = self._take(key)
         if hit is not None:
             return hit
-        response = await self._inner.agenerate(messages, tools=tools)
+        response = await self._inner.agenerate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
         self._put(key, response)
         return response
 
@@ -281,12 +315,15 @@ class Caching(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        key = _fingerprint(messages, tools)
+        key = _fingerprint(messages, tools, output_schema)
         hit = self._take(key)
         if hit is not None:
             return hit
-        response = self._inner.generate(messages, tools=tools)
+        response = self._inner.generate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
         self._put(key, response)
         return response
 
@@ -295,8 +332,9 @@ class Caching(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        key = _fingerprint(messages, tools)
+        key = _fingerprint(messages, tools, output_schema)
         hit = self._take(key)
         if hit is not None:
             # A hit has nothing left to stream, so it is replayed in block
@@ -305,7 +343,9 @@ class Caching(Wrapping):
                 yield event
             yield Completed(hit)
             return
-        async for event in self._inner.astream_events(messages, tools=tools):
+        async for event in self._inner.astream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             if isinstance(event, Completed):
                 self._put(key, event.response)
             yield event
@@ -315,14 +355,17 @@ class Caching(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
-        key = _fingerprint(messages, tools)
+        key = _fingerprint(messages, tools, output_schema)
         hit = self._take(key)
         if hit is not None:
             yield from as_deltas(hit)
             yield Completed(hit)
             return
-        for event in self._inner.stream_events(messages, tools=tools):
+        for event in self._inner.stream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             if isinstance(event, Completed):
                 self._put(key, event.response)
             yield event
@@ -401,27 +444,36 @@ class RateLimited(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         await self._await_turn()
-        return await self._inner.agenerate(messages, tools=tools)
+        return await self._inner.agenerate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         self._wait_turn()
-        return self._inner.generate(messages, tools=tools)
+        return self._inner.generate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
     async def astream_events(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         await self._await_turn()
-        async for event in self._inner.astream_events(messages, tools=tools):
+        async for event in self._inner.astream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             yield event
 
     def stream_events(
@@ -429,9 +481,12 @@ class RateLimited(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
         self._wait_turn()
-        yield from self._inner.stream_events(messages, tools=tools)
+        yield from self._inner.stream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
 
 
 class Retrying(Wrapping):
@@ -467,14 +522,19 @@ class Retrying(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        response = await self._inner.agenerate(messages, tools=tools)
+        response = await self._inner.agenerate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
         for attempt in range(1, self._attempts):
             if not _is_empty(response):
                 return response
             if self._backoff:
                 await asyncio.sleep(self._backoff * attempt)
-            response = await self._inner.agenerate(messages, tools=tools)
+            response = await self._inner.agenerate(
+                messages, tools=tools, **schema_kwargs(output_schema)
+            )
         return response
 
     def generate(
@@ -482,14 +542,19 @@ class Retrying(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        response = self._inner.generate(messages, tools=tools)
+        response = self._inner.generate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
         for attempt in range(1, self._attempts):
             if not _is_empty(response):
                 return response
             if self._backoff:
                 time.sleep(self._backoff * attempt)
-            response = self._inner.generate(messages, tools=tools)
+            response = self._inner.generate(
+                messages, tools=tools, **schema_kwargs(output_schema)
+            )
         return response
 
     async def astream_events(
@@ -497,11 +562,14 @@ class Retrying(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         for attempt in range(1, self._attempts + 1):
             emitted = False
             retry = False
-            async for event in self._inner.astream_events(messages, tools=tools):
+            async for event in self._inner.astream_events(
+                messages, tools=tools, **schema_kwargs(output_schema)
+            ):
                 if isinstance(event, Completed):
                     # Completed is the last event, so breaking here leaves
                     # nothing unread on the stream being abandoned.
@@ -526,11 +594,14 @@ class Retrying(Wrapping):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
         for attempt in range(1, self._attempts + 1):
             emitted = False
             retry = False
-            for event in self._inner.stream_events(messages, tools=tools):
+            for event in self._inner.stream_events(
+                messages, tools=tools, **schema_kwargs(output_schema)
+            ):
                 if isinstance(event, Completed):
                     if (
                         not emitted
@@ -564,8 +635,10 @@ def _copy(response: CompletionResponse) -> CompletionResponse:
 
 
 def _fingerprint(
-    messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    output_schema: dict[str, Any] | None,
 ) -> str:
     """A stable key for one request. Unserializable values fall back to repr."""
-    payload = json.dumps([messages, tools], sort_keys=True, default=repr)
+    payload = json.dumps([messages, tools, output_schema], sort_keys=True, default=repr)
     return hashlib.sha256(payload.encode()).hexdigest()

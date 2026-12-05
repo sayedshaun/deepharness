@@ -408,3 +408,60 @@ def test_a_usable_stream_is_not_asked_again():
 
     assert inner.calls == 1
     assert [e for e in events if isinstance(e, TextDelta)] == [TextDelta("once")]
+
+
+SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}}}
+
+
+class SchemaRecorder(LLM):
+    """Records the output_schema each call was given."""
+
+    def __init__(self):
+        self.schemas = []
+
+    def generate(self, messages, *, tools=None, output_schema=None):
+        self.schemas.append(output_schema)
+        return CompletionResponse(content="{}")
+
+    async def agenerate(self, messages, *, tools=None, output_schema=None):
+        return self.generate(messages, tools=tools, output_schema=output_schema)
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda inner: Caching(inner),
+        lambda inner: RateLimited(inner, rps=100),
+        lambda inner: Retrying(inner),
+        lambda inner: Fallback(inner, Counting()),
+    ],
+)
+async def test_wrappers_pass_an_output_schema_through(wrap):
+    inner = SchemaRecorder()
+    llm = wrap(inner)
+
+    llm.generate(HELLO, output_schema=SCHEMA)
+    await llm.agenerate(HELLO, output_schema=SCHEMA)
+    list(llm.stream_events(HELLO, output_schema=SCHEMA))
+    [event async for event in llm.astream_events(HELLO, output_schema=SCHEMA)]
+
+    assert inner.schemas and all(schema == SCHEMA for schema in inner.schemas)
+
+
+def test_caching_keys_on_the_output_schema():
+    inner = SchemaRecorder()
+    llm = Caching(inner)
+
+    llm.generate(HELLO)
+    llm.generate(HELLO, output_schema=SCHEMA)
+    llm.generate(HELLO, output_schema=SCHEMA)
+
+    assert inner.schemas == [None, SCHEMA]
+
+
+def test_a_wrapped_llm_without_output_schema_still_works_when_none_is_given():
+    inner = Counting()
+
+    for llm in (Caching(inner), RateLimited(inner, rps=100), Retrying(inner)):
+        assert llm.generate(HELLO).content == "ok"
+        assert list(llm.stream(HELLO)) == ["ok"]

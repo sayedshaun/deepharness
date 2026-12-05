@@ -34,6 +34,7 @@ class Wire(Protocol):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         *,
+        output_schema: dict[str, Any] | None = None,
         stream: bool = False,
     ) -> Any:
         """The request body, as an object exposing to_json()."""
@@ -94,27 +95,38 @@ class RestCompletions:
         self._http.close()
 
     async def agenerate(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        output_schema: dict[str, Any] | None,
     ) -> CompletionResponse:
-        payload = self._wire.payload(messages, tools)
+        payload = self._wire.payload(messages, tools, output_schema=output_schema)
         response = await self._http.post(
             self._wire.endpoint(), json=payload.to_json(), **self._wire.request_args()
         )
         return self._wire.parse_response(response)
 
     def generate(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        output_schema: dict[str, Any] | None,
     ) -> CompletionResponse:
-        payload = self._wire.payload(messages, tools)
+        payload = self._wire.payload(messages, tools, output_schema=output_schema)
         response = self._http.post_sync(
             self._wire.endpoint(), json=payload.to_json(), **self._wire.request_args()
         )
         return self._wire.parse_response(response)
 
     async def astream_events(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        output_schema: dict[str, Any] | None,
     ) -> AsyncIterator[StreamEvent]:
-        payload = self._wire.payload(messages, tools, stream=True)
+        payload = self._wire.payload(
+            messages, tools, output_schema=output_schema, stream=True
+        )
         reader = self._wire.accumulator()
         async with self._http.stream(
             "POST",
@@ -128,9 +140,14 @@ class RestCompletions:
         yield Completed(reader.response())
 
     def stream_events(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        output_schema: dict[str, Any] | None,
     ) -> Iterator[StreamEvent]:
-        payload = self._wire.payload(messages, tools, stream=True)
+        payload = self._wire.payload(
+            messages, tools, output_schema=output_schema, stream=True
+        )
         reader = self._wire.accumulator()
         with self._http.stream_sync(
             "POST",
@@ -192,24 +209,27 @@ class RestLLM(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        return await self._rest.agenerate(messages, tools)
+        return await self._rest.agenerate(messages, tools, output_schema)
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        return self._rest.generate(messages, tools)
+        return self._rest.generate(messages, tools, output_schema)
 
     async def astream_events(
         self,
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        async for event in self._rest.astream_events(messages, tools):
+        async for event in self._rest.astream_events(messages, tools, output_schema):
             yield event
 
     def stream_events(
@@ -217,5 +237,6 @@ class RestLLM(LLM):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
-        yield from self._rest.stream_events(messages, tools)
+        yield from self._rest.stream_events(messages, tools, output_schema)

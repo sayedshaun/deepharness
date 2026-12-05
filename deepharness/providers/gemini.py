@@ -99,9 +99,10 @@ class Gemini(RestLLM):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         *,
+        output_schema: dict[str, Any] | None = None,
         stream: bool = False,
     ) -> GeminiPayload:
-        return _build_payload(messages, tools, self._reasoning_effort)
+        return _build_payload(messages, tools, self._reasoning_effort, output_schema)
 
     def endpoint(self, *, stream: bool = False) -> str:
         action = "streamGenerateContent" if stream else "generateContent"
@@ -122,17 +123,24 @@ def _build_payload(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
     reasoning_effort: ReasoningLevel | None = None,
+    output_schema: dict[str, Any] | None = None,
 ) -> GeminiPayload:
-    generation_config: dict[str, Any] | None = None
+    generation_config: dict[str, Any] = {}
     if reasoning_effort:
         budget = ReasoningLevel(reasoning_effort).budget
-        generation_config = {"thinkingConfig": {"thinkingBudget": budget}}
+        generation_config["thinkingConfig"] = {"thinkingBudget": budget}
+    if output_schema is not None:
+        # responseJsonSchema rather than responseSchema: it takes a JSON Schema
+        # as written, where responseSchema takes an OpenAPI subset that rejects
+        # common keywords such as additionalProperties.
+        generation_config["responseMimeType"] = "application/json"
+        generation_config["responseJsonSchema"] = output_schema
     system = [text_of(m.get("content")) for m in messages if m["role"] == "system"]
     return GeminiPayload(
         contents=[_to_gemini_content(m) for m in messages if m["role"] != "system"],
         systemInstruction={"parts": [{"text": "\n".join(system)}]} if system else None,
         tools=[_to_gemini_tool(t) for t in tools] if tools else None,
-        generationConfig=generation_config,
+        generationConfig=generation_config or None,
     )
 
 
