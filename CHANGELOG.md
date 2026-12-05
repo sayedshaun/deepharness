@@ -43,6 +43,8 @@ breaking change raises the minor version.
 
 ### Fixed
 
+- `Gemini` sends system messages as `systemInstruction` instead of as user turns in
+  `contents`, so the model treats them as instructions rather than as more conversation.
 - A graph node that raises now cancels the other nodes in its wave instead of leaving them
   running with no one to read their results.
 - `astream_events()` reports each `ToolFinished` as soon as that tool ends, instead of holding
