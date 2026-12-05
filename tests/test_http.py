@@ -161,15 +161,40 @@ async def test_retry_after_is_capped(monkeypatch):
     sleep_mock.assert_awaited_once_with(30.0)
 
 
-async def test_aclose_releases_both_pools():
-    client = AsyncMock()
-    sync_client = MagicMock()
+async def test_aclose_releases_both_pools_it_created():
+    http = HTTPClient("https://example.com")
+    client = http._async_client()
+    sync_client = http._sync_client
+
+    await http.aclose()
+
+    assert client.is_closed
+    assert sync_client.is_closed
+
+
+async def test_aclose_leaves_a_callers_clients_open():
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200))
+    )
+    sync_client = httpx.Client()
 
     http = HTTPClient("https://example.com", client=client, sync_client=sync_client)
     await http.aclose()
 
-    client.aclose.assert_awaited_once()
-    sync_client.close.assert_called_once()
+    assert not sync_client.is_closed
+    response = await client.get("https://example.com/still-usable")
+    assert response.status_code == 200
+    await client.aclose()
+    sync_client.close()
+
+
+def test_close_leaves_a_callers_sync_client_open():
+    sync_client = httpx.Client()
+
+    HTTPClient("https://example.com", sync_client=sync_client).close()
+
+    assert not sync_client.is_closed
+    sync_client.close()
 
 
 def _peak_counter():
