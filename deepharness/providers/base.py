@@ -176,6 +176,17 @@ stream yields deltas as they arrive and finishes with the assembled response.
 """
 
 
+def schema_kwargs(output_schema: dict[str, Any] | None) -> dict[str, Any]:
+    """output_schema as keyword arguments, or none at all when it is unset.
+
+    Code that forwards a call to an LLM it did not write - the streaming
+    defaults below, every wrapper - passes it only when it is set, so an LLM
+    written before output_schema existed keeps working until a caller asks
+    for one.
+    """
+    return {} if output_schema is None else {"output_schema": output_schema}
+
+
 class LLM(ABC):
     """The interface agent/ and graph/ depend on: send messages, get a reply.
 
@@ -200,8 +211,15 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        """Send messages and optional tool schemas; return a normalized response."""
+        """Send messages and optional tool schemas; return a normalized response.
+
+        output_schema is a JSON Schema the reply must match. A provider that
+        can enforce one sends it to the vendor, which then constrains decoding
+        to it; one that cannot raises ConfigurationError rather than answer
+        unconstrained.
+        """
 
     @abstractmethod
     def generate(
@@ -209,6 +227,7 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         """Synchronous counterpart to agenerate(), for use outside an event loop."""
 
@@ -217,6 +236,7 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         """Stream a turn as TextDeltas, ending with a Completed.
 
@@ -225,7 +245,9 @@ class LLM(ABC):
         one code path instead of two, and get the text either way rather than an
         error or an empty iterator. Providers that really stream override this.
         """
-        response = await self.agenerate(messages, tools=tools)
+        response = await self.agenerate(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        )
         for event in as_deltas(response):
             yield event
         yield Completed(response)
@@ -235,9 +257,10 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[StreamEvent]:
         """Synchronous counterpart to astream_events()."""
-        response = self.generate(messages, tools=tools)
+        response = self.generate(messages, tools=tools, **schema_kwargs(output_schema))
         yield from as_deltas(response)
         yield Completed(response)
 
@@ -246,9 +269,12 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[str]:
         """Just the text, for the common "print as it types" case."""
-        async for event in self.astream_events(messages, tools=tools):
+        async for event in self.astream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             if isinstance(event, TextDelta):
                 yield event.text
 
@@ -257,9 +283,12 @@ class LLM(ABC):
         messages: list[dict[str, Any]],
         *,
         tools: list[dict[str, Any]] | None = None,
+        output_schema: dict[str, Any] | None = None,
     ) -> Iterator[str]:
         """Synchronous counterpart to astream()."""
-        for event in self.stream_events(messages, tools=tools):
+        for event in self.stream_events(
+            messages, tools=tools, **schema_kwargs(output_schema)
+        ):
             if isinstance(event, TextDelta):
                 yield event.text
 

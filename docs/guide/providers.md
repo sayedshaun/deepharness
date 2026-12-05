@@ -92,6 +92,52 @@ that dropped it would lose the model's chain exactly where a long task depends o
 is replayed only where it is required and accepted; OpenAI and Gemini get text alone.
 `astream()` never yields reasoning, so a caller that only prints text is unaffected.
 
+## Structured output
+
+`output_schema=` takes a JSON Schema the reply must match, on any call: `generate`,
+`agenerate` and the four streaming methods. The provider sends it to the vendor, which
+constrains decoding to the schema instead of treating it as a request in the prompt — a small
+local model that drifts from "answer in this JSON" cannot drift from a grammar.
+
+```python
+import json
+
+from deepharness import OpenAI
+
+article = {
+    "type": "object",
+    "properties": {"title": {"type": "string"}, "summary": {"type": "string"}},
+    "required": ["title", "summary"],
+    "additionalProperties": False,
+}
+
+llm = OpenAI("gemma-4-E4B", base_url="http://localhost:8080/v1")  # llama.cpp
+response = await llm.agenerate(messages, output_schema=article)
+data = json.loads(response.content)
+```
+
+A Pydantic model's `Model.model_json_schema()` works as the schema; check the reply with
+`Model.model_validate_json(response.content)`.
+
+| Provider | Sent as |
+| --- | --- |
+| `OpenAI` and every gateway | `response_format: {"type": "json_schema", "json_schema": {"name": "output", "schema": ..., "strict": true}}` |
+| `Gemini` | `generationConfig.responseMimeType: "application/json"` and `responseJsonSchema` |
+| `Anthropic` | `output_config: {"format": {"type": "json_schema", "schema": ...}}` |
+
+Leave it out and no such field is sent: the request is byte-for-byte what it was before.
+OpenAI's strict mode and Anthropic both want `"additionalProperties": false` on every object
+and every property listed in `required`; llama.cpp and vLLM accept the schema as written. Each
+vendor supports its own subset of JSON Schema, and a schema it cannot use comes back as a
+`ProviderError` from the vendor rather than an unconstrained answer.
+
+An agent does not use this: it already returns structured output through its final-answer
+tool (see [Agents](agents.md#structured-output)). `output_schema` is for calling a model directly — an extract
+step, a graph node, a scraper.
+
+A custom `LLM` written before `output_schema` existed keeps working, wrapped or not, as long as
+no caller passes one: the wrappers and the streaming defaults forward it only when it is set.
+
 ## Prompt caching and concurrency
 
 Two knobs for what a harness does differently from a chat: it sends the same long prefix every
@@ -178,7 +224,7 @@ caller, and starting over would repeat them.
 Caching(llm, maxsize=256, ttl=None)
 ```
 
-An in-process LRU keyed on the messages *and* the tool schemas. Worth putting in front of a
+An in-process LRU keyed on the messages, the tool schemas and the `output_schema`. Worth putting in front of a
 deterministic setup — temperature 0, or a classify/extract step. In front of a sampling model
 it hands every caller the first answer it happened to get, which is not what sampling is for,
 so it is never on by default.

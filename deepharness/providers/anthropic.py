@@ -63,6 +63,7 @@ class AnthropicPayload:
     """A string, or blocks when a cache breakpoint has to sit on it."""
     tools: list[dict[str, Any]] | None = None
     thinking: dict[str, Any] | None = None
+    output_config: dict[str, Any] | None = None
     stream: bool | None = None
 
     def to_json(self) -> dict[str, Any]:
@@ -129,6 +130,7 @@ class Anthropic(RestLLM):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         *,
+        output_schema: dict[str, Any] | None = None,
         stream: bool = False,
     ) -> AnthropicPayload:
         payload = _build_payload(
@@ -140,6 +142,10 @@ class Anthropic(RestLLM):
             self._cache_prompt,
         )
         payload.stream = stream or None
+        if output_schema is not None:
+            payload.output_config = {
+                "format": {"type": "json_schema", "schema": output_schema}
+            }
         return payload
 
     def endpoint(self, *, stream: bool = False) -> str:

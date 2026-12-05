@@ -27,6 +27,11 @@ breaking change raises the minor version.
 
 ### Added
 
+- `output_schema=` on every `LLM` call (`generate`, `agenerate` and the streaming methods):
+  a JSON Schema the reply must match, enforced by the vendor. `OpenAI` and its gateways send
+  it as `response_format`, `Gemini` as `responseJsonSchema`, `Anthropic` as
+  `output_config.format`; the wrappers pass it through and `Caching` keys on it. Left out,
+  requests are unchanged.
 - `OpenAI`, `Gemini` and `Anthropic` (and the gateways built on `OpenAI`) take `timeout=`,
   an `httpx.Timeout` or seconds, instead of always using the 600 s default.
 - `deepharness.sandbox`, for running commands: `Bubblewrap` (Linux namespaces), used as `with`

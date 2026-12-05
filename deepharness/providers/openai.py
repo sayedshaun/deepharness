@@ -67,6 +67,7 @@ class OpenAIPayload:
     reasoning_effort: ReasoningLevel | None = None
     stream: bool | None = None
     stream_options: dict[str, Any] | None = None
+    response_format: dict[str, Any] | None = None
 
     def to_json(self) -> dict[str, Any]:
         return without_none(self)
@@ -140,6 +141,7 @@ class OpenAI(RestLLM):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         *,
+        output_schema: dict[str, Any] | None = None,
         stream: bool = False,
     ) -> OpenAIPayload:
         payload = _build_payload(
@@ -149,6 +151,7 @@ class OpenAI(RestLLM):
         payload.stream_options = (
             {"include_usage": True} if stream and self._stream_usage else None
         )
+        payload.response_format = _response_format(output_schema)
         return payload
 
     def endpoint(self, *, stream: bool = False) -> str:
@@ -175,6 +178,21 @@ def _build_payload(
         temperature=temperature,
         reasoning_effort=reasoning_effort,
     )
+
+
+def _response_format(output_schema: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Chat Completions' response_format for a JSON Schema.
+
+    strict asks OpenAI to enforce the schema rather than treat it as a hint;
+    it then requires additionalProperties false and every property required.
+    llama.cpp and vLLM ignore the flag and turn the schema into a grammar.
+    """
+    if output_schema is None:
+        return None
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "output", "schema": output_schema, "strict": True},
+    }
 
 
 def _to_openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
