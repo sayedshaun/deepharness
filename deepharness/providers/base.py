@@ -46,8 +46,8 @@ class ReasoningLevel(StrEnum):
 
     @property
     def budget(self) -> int:
-        """Anthropic and Gemini take a raw thinking-token budget, not an
-        effort label; this is the token count each level maps to for them."""
+        """Gemini takes a raw thinking-token budget, not an effort label;
+        this is the token count each level maps to there."""
         match self:
             case ReasoningLevel.LOW:
                 return 1024

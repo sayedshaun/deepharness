@@ -53,6 +53,10 @@ breaking change raises the minor version.
 
 ### Fixed
 
+- `Anthropic(reasoning_effort=...)` sends adaptive thinking with `output_config.effort`
+  instead of `budget_tokens`, which current Claude models reject with a 400. Models older
+  than Claude 4.6, such as Claude Haiku 4.5, do not accept adaptive thinking; leave
+  `reasoning_effort` unset for them.
 - `Gemini` sends system messages as `systemInstruction` instead of as user turns in
   `contents`, so the model treats them as instructions rather than as more conversation.
 - A graph node that raises now cancels the other nodes in its wave instead of leaving them

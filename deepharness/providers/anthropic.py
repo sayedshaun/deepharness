@@ -144,7 +144,8 @@ class Anthropic(RestLLM):
         payload.stream = stream or None
         if output_schema is not None:
             payload.output_config = {
-                "format": {"type": "json_schema", "schema": output_schema}
+                **(payload.output_config or {}),
+                "format": {"type": "json_schema", "schema": output_schema},
             }
         return payload
 
@@ -168,11 +169,13 @@ def _build_payload(
 ) -> AnthropicPayload:
     system, converted = _to_anthropic_messages(messages)
     thinking: dict[str, Any] | None = None
+    output_config: dict[str, Any] | None = None
     if reasoning_effort:
-        budget = ReasoningLevel(reasoning_effort).budget
-        thinking = {"type": "enabled", "budget_tokens": budget}
-        # Anthropic requires max_tokens to exceed the thinking budget.
-        max_tokens = max(max_tokens, budget + 1024)
+        # Adaptive thinking with an effort level rather than a token budget:
+        # current Claude models reject budget_tokens with a 400. Summarized,
+        # because they otherwise send thinking blocks with empty text.
+        thinking = {"type": "adaptive", "display": "summarized"}
+        output_config = {"effort": ReasoningLevel(reasoning_effort).value}
     anthropic_tools = [_to_anthropic_tool(tool) for tool in tools] if tools else None
     return AnthropicPayload(
         model=model,
@@ -181,6 +184,7 @@ def _build_payload(
         system=_cached_system(system) if cache_prompt else system,
         tools=_cached_tools(anthropic_tools) if cache_prompt else anthropic_tools,
         thinking=thinking,
+        output_config=output_config,
     )
 
 
