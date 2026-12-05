@@ -493,15 +493,18 @@ CompletionResponse(
 
 | Class | Signature |
 | --- | --- |
-| `Anthropic` | `Anthropic(model: str, api_key: str \| None = None, max_tokens: int = 4096, *, reasoning_effort=None, cache_prompt: bool = False, client=None, sync_client=None, max_concurrency: int \| None = None)` |
-| `OpenAI` | `OpenAI(model: str, api_key: str \| None = None, *, base_url: str \| None = None, temperature: float \| None = None, reasoning_effort=None, stream_usage: bool = True, client=None, sync_client=None, max_concurrency: int \| None = None)` |
-| `Gemini` | `Gemini(model: str, api_key: str \| None = None, *, reasoning_effort=None, client=None, sync_client=None, max_concurrency: int \| None = None)` |
+| `Anthropic` | `Anthropic(model: str, api_key: str \| None = None, max_tokens: int = 4096, *, reasoning_effort=None, cache_prompt: bool = False, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
+| `OpenAI` | `OpenAI(model: str, api_key: str \| None = None, *, base_url: str \| None = None, temperature: float \| None = None, reasoning_effort=None, stream_usage: bool = True, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
+| `Gemini` | `Gemini(model: str, api_key: str \| None = None, *, reasoning_effort=None, client=None, sync_client=None, timeout=None, max_concurrency: int \| None = None)` |
 
 `api_key` falls back to the vendor's standard environment variable when omitted:
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY` (or `GOOGLE_API_KEY`).
 
 `client=`/`sync_client=` inject your own `httpx` clients — a mock transport in tests. You own
 them: closing the provider leaves them open, so close them yourself when you are done.
+
+`timeout` is an `httpx.Timeout` or seconds; it defaults to 600 s per request, with 10 s to
+connect, since a long generation is a working request rather than a stalled one.
 
 `max_concurrency` caps that provider's in-flight requests, held across retries and for a
 stream's whole body — a fan-out of agents otherwise opens one connection per branch.
