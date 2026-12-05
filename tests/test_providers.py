@@ -574,7 +574,7 @@ async def test_openai_sends_reasoning_effort():
     assert client.post.await_args.kwargs["json"]["reasoning_effort"] == "high"
 
 
-async def test_anthropic_sends_thinking_budget_and_raises_max_tokens():
+async def test_anthropic_sends_adaptive_thinking_with_an_effort():
     client = make_client({"content": [{"type": "text", "text": "hello"}]})
     provider = Anthropic(
         model="claude-test", api_key="x", client=client, reasoning_effort="low"
@@ -583,8 +583,34 @@ async def test_anthropic_sends_thinking_budget_and_raises_max_tokens():
     await provider.agenerate([{"role": "user", "content": "hi"}])
 
     sent_json = client.post.await_args.kwargs["json"]
-    assert sent_json["thinking"] == {"type": "enabled", "budget_tokens": 1024}
-    assert sent_json["max_tokens"] > 1024
+    assert sent_json["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert sent_json["output_config"] == {"effort": "low"}
+
+
+async def test_anthropic_sends_effort_and_output_schema_together():
+    client = make_client({"content": [{"type": "text", "text": "{}"}]})
+    provider = Anthropic(
+        model="claude-test", api_key="x", client=client, reasoning_effort="high"
+    )
+    schema = {"type": "object", "properties": {}, "additionalProperties": False}
+
+    await provider.agenerate([{"role": "user", "content": "hi"}], output_schema=schema)
+
+    assert client.post.await_args.kwargs["json"]["output_config"] == {
+        "effort": "high",
+        "format": {"type": "json_schema", "schema": schema},
+    }
+
+
+async def test_anthropic_without_reasoning_sends_no_thinking():
+    client = make_client({"content": [{"type": "text", "text": "hello"}]})
+    provider = Anthropic(model="claude-test", api_key="x", client=client)
+
+    await provider.agenerate([{"role": "user", "content": "hi"}])
+
+    sent_json = client.post.await_args.kwargs["json"]
+    assert "thinking" not in sent_json
+    assert "output_config" not in sent_json
 
 
 async def test_gemini_sends_thinking_budget():
