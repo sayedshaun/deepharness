@@ -64,8 +64,10 @@ payload — and a saved session — is byte-for-byte what it was before blocks e
 
 ## Reasoning
 
-`reasoning_effort=` asks a model to think first (`"low"`, `"medium"`, `"high"`; Anthropic and
-Gemini take the matching token budget). What comes back is kept apart from the answer:
+`reasoning_effort=` asks a model to think first (`"low"`, `"medium"`, `"high"`). OpenAI takes
+the level as given, Anthropic sends it as `output_config.effort` with adaptive thinking
+(Claude 4.6 and later; older models such as Claude Haiku 4.5 take only a token budget), and
+Gemini takes the matching token budget. What comes back is kept apart from the answer:
 
 ```python
 from deepharness import TextDelta
