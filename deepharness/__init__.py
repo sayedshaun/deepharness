@@ -10,7 +10,7 @@ belongs to, so a name's import path says which part of the library owns it:
     deepharness.providers  wire types, content blocks, and the wrappers that
                            cache, retry, rate limit or fall back
     deepharness.tools      writing a tool, workspaces, permissions, MCP servers
-    deepharness.sandbox    where commands run: Bubblewrap, Docker
+    deepharness.sandbox    where commands run: Bubblewrap, Docker, or your own
     deepharness.errors     every exception but the base class
 
 Keeping the root small is deliberate: everything exported here is a promise
