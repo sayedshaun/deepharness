@@ -15,7 +15,6 @@ from .base import MAX_OUTPUT, Sandbox, run_process
 _SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
 _PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 _MIB = 1024 * 1024
-# Prints the memory.max and pids.max of the cgroup it runs in.
 _READ_LIMITS = 'd=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup) && cat "$d/memory.max" "$d/pids.max"'
 
 
@@ -105,6 +104,7 @@ class Bubblewrap(Sandbox):
         `systemd-run` accepts a property it cannot enforce, for example when the
         memory controller is not delegated to the user, so read them back.
         """
+        # Prints the memory.max and pids.max of the cgroup the probe runs in.
         probe = subprocess.run(
             [*self._scope(), "sh", "-c", _READ_LIMITS],
             capture_output=True,
