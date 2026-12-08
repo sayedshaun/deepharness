@@ -7,13 +7,13 @@ yours to handle.
 
 ## Who and what to trust
 
-| Party | Trust it? | Why |
-| --- | --- | --- |
-| You, the developer | Yes | You write the tools, choose the workspace, and set the sandbox options and permissions. None of these should ever be built from model output. |
-| The model | No | It is steered by everything in its context, and it makes mistakes even when nothing is steering it. Treat every tool call as a request, not a decision. |
-| What the model reads | No | Web pages, files in the repository, issues, emails, tool results. Any of it can contain instructions aimed at the model ([prompt injection](#prompt-injection)). |
-| Your tools and MCP servers | As much as their code | They run in your process or as your user, with no sandbox. |
-| The model provider | With your data | Everything in the context window is sent to it, including file contents a tool read. |
+| Party                      | Trust it?             | Why                                                                                                                                                             |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| You, the developer         | Yes                   | You write the tools, choose the workspace, and set the sandbox options and permissions. None of these should ever be built from model output.                   |
+| The model                  | No                    | It is steered by everything in its context, and it makes mistakes even when nothing is steering it. Treat every tool call as a request, not a decision.         |
+| What the model reads       | No                    | Web pages, files in the repository, issues, emails, tool results. Any of it can contain instructions aimed at the model ([prompt injection](#prompt-injection)). |
+| Your tools and MCP servers | As much as their code | They run in your process or as your user, with no sandbox.                                                                                                      |
+| The model provider         | With your data        | Everything in the context window is sent to it, including file contents a tool read.                                                                            |
 
 ## What is worth protecting
 
@@ -26,14 +26,15 @@ yours to handle.
 
 ## What each boundary does
 
-| Boundary | Protects against | Does not protect against |
-| --- | --- | --- |
-| `Workspace.resolve()` | A file tool reaching a path outside the root, including through `..` and symlinks | Anything your tool does without calling it; a symlink swapped in between the check and the open by a command running at the same time |
-| `Bubblewrap` | A command writing outside the workspace, reading home directories, seeing your environment variables, using the network (unless `network=True`), outliving its timeout, or printing more than `max_output` | Reading the workspace and system directories such as `/etc`; anything run outside `box.run()`; kernel vulnerabilities, since namespaces are not a virtual machine |
-| `max_memory_mb`, `max_processes` | A command exhausting memory or forking without end | Hosts without a systemd user session, where `start()` refuses instead |
-| `Permissions`, `requires_approval` | Calls you never meant to allow, or want a human to see first | Arguments written to get past a glob pattern; a human approving something they didn't read |
-| `Budget`, `max_steps`, timeouts | Runaway loops and token spend | Cost per step, which depends on the model and context size |
-| Events, `on_event`, logging | Not knowing what happened | Anything you don't record or look at |
+| Boundary                               | Protects against                                                                                                                                                                                               | Does not protect against                                                                                                                                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Workspace.resolve()`                | A file tool reaching a path outside the root, including through `..` and symlinks                                                                                                                            | Anything your tool does without calling it; a symlink swapped in between the check and the open by a command running at the same time                                                                                          |
+| `Bubblewrap`                         | A command writing outside the workspace, reading home directories, seeing your environment variables, using the network (unless `network=True`), outliving its timeout, or printing more than `max_output` | Reading the workspace and system directories such as `/etc`; anything run outside `box.run()`; kernel vulnerabilities, since namespaces are not a virtual machine                                                          |
+| `Docker`                             | The same as `Bubblewrap`, except that system directories come from the image, not the host                                                                                                                   | Reading the workspace; anything run outside `box.run()`; kernel and container runtime vulnerabilities, since a container shares the host's kernel; whoever can reach the Docker daemon, which is as good as root on the host |
+| `max_memory_mb`, `max_processes`   | A command exhausting memory or forking without end                                                                                                                                                             | With `Bubblewrap`, hosts without a systemd user session, where `start()` refuses instead                                                                                                                                   |
+| `Permissions`, `requires_approval` | Calls you never meant to allow, or want a human to see first                                                                                                                                                   | Arguments written to get past a glob pattern; a human approving something they didn't read                                                                                                                                     |
+| `Budget`, `max_steps`, timeouts    | Runaway loops and token spend                                                                                                                                                                                  | Cost per step, which depends on the model and context size                                                                                                                                                                     |
+| Events, `on_event`, logging          | Not knowing what happened                                                                                                                                                                                      | Anything you don't record or look at                                                                                                                                                                                           |
 
 ## Threats and what to do about them
 
@@ -52,7 +53,7 @@ contained:
 
 ### Secrets leaking
 
-- **Your process:** a `Bubblewrap` command starts with an empty environment, but your Python
+- **Your process:** a sandboxed command starts without your environment, but your Python
   tools run with your full environment. A tool that returns `os.environ`, or reads `~/.aws`,
   hands that to the model and to the provider.
 - **The workspace:** every sandboxed command can read the whole workspace. Keep `.env` files,
@@ -65,9 +66,8 @@ contained:
 
 ### Commands doing damage
 
-Run model-written commands through `Bubblewrap`, never `subprocess` on the host. Deny rules on a
-command string are a convenience, not a boundary: `Rule("run_command", {"command": "*git
-push*"})` doesn't match `git  push` or `sh -c 'git push'`. Let the sandbox decide what a command
+Run model-written commands through a sandbox, never `subprocess` on the host. Deny rules on a
+command string are a convenience, not a boundary: `Rule("run_command", {"command": "*git push*"})` doesn't match `git  push` or `sh -c 'git push'`. Let the sandbox decide what a command
 can reach, and use rules to decide what deserves a human's attention.
 
 ### Exhausting the host
@@ -105,12 +105,13 @@ stored state can change what the agent remembers and what is waiting for approva
   ([what runs where](tools.md#what-runs-where)). Isolating them needs a separate worker process
   with a protocol back to yours.
 - **Network allowlists.** The network is all or nothing.
-- **Platforms other than Linux.** There is no sandbox on macOS or Windows.
+- **Windows.** Neither backend runs there; run deepharness inside WSL. On macOS, only
+  `Docker` is available.
 - **Serving many users.** Running strangers' prompts or code on shared infrastructure needs
   per-user isolation, quotas and a review of your own; deepharness gives you parts of that, not
   all of it.
-- **An outside audit.** The sandbox is tested against real `bwrap` and systemd in CI, but no
-  independent security review has been done.
+- **An outside audit.** The sandboxes are tested against real `bwrap`, systemd and Docker in
+  CI, but no independent security review has been done.
 
 ## Before you deploy
 

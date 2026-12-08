@@ -19,6 +19,7 @@ import io
 import subprocess
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -93,12 +94,18 @@ class Sandbox(ABC):
 
 
 def run_process(
-    argv: list[str], cwd: Path, timeout: float, max_output: int
+    argv: list[str],
+    cwd: Path,
+    timeout: float,
+    max_output: int,
+    stop: Callable[[], object] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """`subprocess.run` with each stream capped at `max_output` bytes.
 
     Past the cap a stream is still read and thrown away, so the command never
     blocks on a full pipe, and the text ends with a note of how much was cut.
+    On timeout the process is killed, or `stop` is called instead where
+    killing it would not end what it started, such as a container client.
     """
     with subprocess.Popen(
         argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
@@ -110,7 +117,7 @@ def run_process(
         try:
             process.wait(timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
+            (stop or process.kill)()
             process.wait()
             raise
         finally:

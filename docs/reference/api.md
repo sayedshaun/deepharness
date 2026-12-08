@@ -22,7 +22,7 @@ from deepharness.errors import ProviderError
 | `deepharness.graph` | `NodeSpec`, `concat`, `merge_dicts` |
 | `deepharness.providers` | `LLM` and the wire types, content blocks (`Text`, `Image`, `Document`, `Thinking`), `ReasoningLevel`, and the wrappers `Caching`/`Fallback`/`RateLimited`/`Retrying`/`Wrapping` |
 | `deepharness.tools` | `Permissions`, `Rule`, `Workspace`, `MCPServer`, `Transport` |
-| `deepharness.sandbox` | `Sandbox`, `Bubblewrap` |
+| `deepharness.sandbox` | `Sandbox`, `Bubblewrap`, `Docker` |
 | `deepharness.errors` | every exception; only `DeepHarnessError` is re-exported at the root |
 
 The root is kept small on purpose: each name there is a promise about stability, and a flat
@@ -270,6 +270,16 @@ Bubblewrap(
     writable=True,
     network=False,
     read_only=(),
+    max_output=1_000_000,
+    max_memory_mb=None,
+    max_processes=None,
+)
+Docker(
+    image,
+    workspace=".",
+    *,
+    writable=True,
+    network=False,
     max_output=1_000_000,
     max_memory_mb=None,
     max_processes=None,

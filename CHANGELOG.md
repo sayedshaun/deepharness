@@ -16,6 +16,15 @@ breaking change raises the minor version.
   `estimate_tokens()` is removed, and `ContextPolicy.prune(messages, measured)` now returns
   the view and the measured tokens it left out.
 
+### Added
+
+- `deepharness.sandbox.Docker(image, workspace)`, a second sandbox backend for macOS and for
+  commands that need an image's toolchain. Each command runs in its own container from
+  `image`, as your uid and gid with no capabilities, a read-only image filesystem, no network
+  unless `network=True` and none of your environment; a volume at `/tmp` lasts for the `with`
+  block. It takes the same `writable`, `network`, `max_output`, `max_memory_mb` and
+  `max_processes` as `Bubblewrap`, and needs only the `docker` CLI.
+
 ### Fixed
 
 - `OpenAI` no longer sends `"strict": true` with an `output_schema`, which made OpenAI reject
