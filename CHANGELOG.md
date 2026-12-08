@@ -5,6 +5,17 @@ breaking change raises the minor version.
 
 ## Unreleased
 
+### Breaking
+
+- `ContextPolicy(max_tokens=...)` prunes from the token counts the provider reports, not from
+  an estimate. The old four-characters-per-token guess undercounted most non-English text
+  several times over, so a run in Chinese or Bengali could pass the model's window before
+  anything was pruned. Each response's usage is now kept in the new `AgentState.measured`
+  (saved by `to_dict()`), and pruning drops only turns it has measured: the messages a run
+  starts with are always sent, and a provider that reports no usage is never pruned.
+  `estimate_tokens()` is removed, and `ContextPolicy.prune(messages, measured)` now returns
+  the view and the measured tokens it left out.
+
 ### Fixed
 
 - `OpenAI` no longer sends `"strict": true` with an `output_schema`, which made OpenAI reject
