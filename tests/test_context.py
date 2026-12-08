@@ -2,10 +2,10 @@
 
 import pytest
 
-from deepharness.agent import Agent, ContextPolicy, Message, estimate_tokens
+from deepharness.agent import Agent, AgentState, ContextPolicy, Measured, Message
 from deepharness.agent.context import truncate
 from deepharness.errors import ConfigurationError
-from deepharness.providers.base import LLM, CompletionResponse, ToolCall
+from deepharness.providers.base import LLM, CompletionResponse, TokenUsage, ToolCall
 from deepharness.tools.toolbox import tool
 
 
@@ -43,17 +43,6 @@ def test_truncate_keeps_both_ends_and_says_what_went_missing():
     assert "[70 characters elided]" in result
 
 
-def test_estimate_tokens_counts_content_and_tool_calls():
-    messages = [
-        Message.human("a" * 40).to_dict(),
-        Message.ai(
-            "", tool_calls=[{"name": "search", "arguments": "b" * 36}]
-        ).to_dict(),
-    ]
-
-    assert estimate_tokens(messages) == 20
-
-
 @pytest.mark.parametrize(
     "kwargs",
     [{"max_tokens": 0}, {"tool_result_chars": 0}, {"keep_last": 0}],
@@ -63,57 +52,143 @@ def test_policy_rejects_meaningless_limits(kwargs):
         ContextPolicy(**kwargs)
 
 
-def _transcript(turns: int) -> list[dict]:
-    messages = [Message.system("You are terse.").to_dict()]
-    for index in range(turns):
-        messages.append(Message.human(f"question {index} " + "q" * 100).to_dict())
-        messages.append(Message.ai(f"answer {index} " + "a" * 100).to_dict())
+def _tool_run(steps: int) -> list[dict]:
+    """A system prompt, a task, then `steps` turns of a tool call and its result."""
+    messages = [
+        Message.system("You are terse.").to_dict(),
+        Message.human("the task").to_dict(),
+    ]
+    for index in range(steps):
+        messages.append(
+            Message.ai(
+                "", tool_calls=[{"id": str(index), "name": "dump", "arguments": {}}]
+            ).to_dict()
+        )
+        messages.append(
+            Message.tool("output", name="dump", call_id=str(index)).to_dict()
+        )
     return messages
 
 
-def test_prune_returns_the_transcript_untouched_when_it_fits():
-    messages = _transcript(2)
-
-    assert ContextPolicy(max_tokens=10_000).prune(messages) is messages
-    assert ContextPolicy().prune(messages) is messages
+def _marks(*pairs: tuple[int, int]) -> list[Measured]:
+    return [Measured(messages, tokens) for messages, tokens in pairs]
 
 
-def test_prune_drops_oldest_turns_and_keeps_the_system_prompt():
-    messages = _transcript(10)
-
-    pruned = ContextPolicy(max_tokens=150, keep_last=4).prune(messages)
-
-    assert len(pruned) < len(messages)
-    assert pruned[0] == messages[0]
-    assert "elided to fit the context budget" in pruned[1]["content"]
-    assert pruned[-4:] == messages[-4:]
-    assert estimate_tokens(pruned) <= 150
+# What a provider would report for _tool_run(3): the first request (task only)
+# cost 1000, and each turn after it about 2000 - 100 of reply, 1900 of result.
+MEASURED = _marks((2, 1000), (3, 1100), (4, 3000), (5, 3100), (6, 5000), (7, 5100))
 
 
-def test_prune_never_orphans_a_tool_result():
-    messages = [
-        Message.human("start " + "s" * 400).to_dict(),
-        Message.ai(
-            "", tool_calls=[{"id": "1", "name": "dump", "arguments": {}}]
-        ).to_dict(),
-        Message.tool("d" * 400, name="dump", call_id="1").to_dict(),
-        Message.human("again " + "g" * 400).to_dict(),
-        Message.ai("done").to_dict(),
-    ]
+def test_prune_sends_everything_when_off_unmeasured_or_within_budget():
+    messages = _tool_run(3)
 
-    pruned = ContextPolicy(max_tokens=50, keep_last=1).prune(messages)
+    assert ContextPolicy().prune(messages, MEASURED) == (messages, 0)
+    assert ContextPolicy(max_tokens=10).prune(messages, []) == (messages, 0)
+    assert ContextPolicy(max_tokens=6000).prune(messages, MEASURED) == (messages, 0)
 
-    roles = [message["role"] for message in pruned]
-    assert "tool" not in roles or roles.index("tool") > roles.index("assistant")
+
+def test_prune_drops_the_oldest_measured_turns_it_needs_to():
+    messages = _tool_run(3)
+
+    view, left_out = ContextPolicy(max_tokens=3500, keep_last=2).prune(
+        messages, MEASURED
+    )
+
+    # 5100 is 1600 over, so the cut is the first measured point saving that
+    # much: before the assistant turn at index 4, which saves 3000 - 1000.
+    assert left_out == 2000
+    assert view[:2] == messages[:2]
+    assert "2 earlier messages elided" in view[2]["content"]
+    assert view[3:] == messages[4:]
+
+
+def test_prune_never_cuts_at_a_tool_result():
+    messages = _tool_run(3)
+
+    view, _ = ContextPolicy(max_tokens=4000, keep_last=1).prune(messages, MEASURED)
+
+    first_kept = view[3]
+    assert first_kept["role"] == "assistant"
 
 
 def test_prune_keeps_the_tail_even_when_it_cannot_fit():
-    messages = _transcript(3)
+    messages = _tool_run(3)
 
-    pruned = ContextPolicy(max_tokens=1, keep_last=2).prune(messages)
+    view, left_out = ContextPolicy(max_tokens=1, keep_last=4).prune(messages, MEASURED)
 
-    assert pruned[-2:] == messages[-2:]
-    assert estimate_tokens(pruned) > 1
+    assert view[-4:] == messages[-4:]
+    assert left_out == 2000  # the latest cut the tail allows, still over budget
+
+
+def test_prune_ignores_marks_beyond_the_transcript():
+    messages = _tool_run(1)
+
+    assert ContextPolicy(max_tokens=10).prune(messages, MEASURED) == (messages, 0)
+
+
+def _usage(prompt: int, completion: int = 10) -> TokenUsage:
+    return TokenUsage(prompt, completion, prompt + completion)
+
+
+def _calls(*prompts: int) -> list[CompletionResponse]:
+    """A dump call answered with each prompt figure, then a final answer."""
+    calls = [
+        CompletionResponse(
+            content="",
+            tool_calls=[ToolCall(name="dump", arguments={}, id=str(index))],
+            usage=_usage(prompt),
+        )
+        for index, prompt in enumerate(prompts[:-1])
+    ]
+    return [*calls, CompletionResponse(content="done", usage=_usage(prompts[-1]))]
+
+
+def test_a_run_prunes_from_what_the_provider_reports_in_any_language():
+    # Short in characters, expensive in tokens: what a character count gets wrong.
+    model = Recorder(_calls(3000, 6000, 9000))
+    agent = Agent(
+        model,
+        tools=[dump],
+        context=ContextPolicy(max_tokens=5000, keep_last=2),
+    )
+
+    state = agent.run("আমাদের পরীক্ষা চালাও 你好")
+
+    assert [len(sent) for sent in model.sent] == [1, 3, 4]
+    assert "elided" in model.sent[2][1]["content"]
+    assert len(state.messages) == 6
+
+
+def test_the_tokens_left_out_are_added_back_to_the_next_figure():
+    model = Recorder(_calls(3000, 6000, 5000))
+    agent = Agent(
+        model, tools=[dump], context=ContextPolicy(max_tokens=5000, keep_last=2)
+    )
+
+    state = agent.run("go")
+
+    # The third request left out 6000 - 3000 = 3000 measured tokens, and the
+    # provider counted 5000, so the whole transcript up to it cost 8000.
+    assert Measured(5, 8000) in state.measured
+
+
+def test_a_provider_that_reports_no_usage_is_never_pruned():
+    responses = _calls(1, 1, 1)
+    for response in responses:
+        response.usage = None
+    model = Recorder(responses)
+    agent = Agent(model, tools=[dump], context=ContextPolicy(max_tokens=1))
+
+    state = agent.run("go")
+
+    assert [len(sent) for sent in model.sent] == [1, 3, 5]
+    assert state.measured == []
+
+
+def test_measured_tokens_survive_a_round_trip():
+    state = AgentState(messages=_tool_run(3), measured=MEASURED)
+
+    assert AgentState.from_dict(state.to_dict()).measured == MEASURED
 
 
 def test_a_run_records_a_truncated_tool_result():
@@ -132,13 +207,3 @@ def test_a_run_records_a_truncated_tool_result():
     recorded = next(m for m in state.messages if m["role"] == "tool")
     assert len(recorded["content"]) < 5000
     assert "characters elided" in recorded["content"]
-
-
-def test_a_run_sends_a_pruned_view_but_keeps_the_whole_transcript():
-    model = Recorder([CompletionResponse(content="done")])
-    agent = Agent(model, context=ContextPolicy(max_tokens=20, keep_last=1))
-
-    state = agent.run(_transcript(5)[1:])
-
-    assert len(model.sent[0]) < len(state.messages)
-    assert len(state.messages) == len(_transcript(5)[1:]) + 1

@@ -37,6 +37,7 @@ from .state import (
     AgentState,
     Budget,
     Finished,
+    Measured,
     Message,
     PendingHumanInput,
     StopReason,
@@ -237,11 +238,20 @@ class Agent:
     def _account_for_usage(
         self,
         response: Any,
-        state: AgentState,
         messages: list[dict[str, Any]],
+        measured: list[Measured],
+        left_out: int,
     ) -> None:
         if response.usage is None:
             return
+
+        # The request was messages[:sent] minus what pruning left out, and the
+        # reply about to be recorded is the message after them.
+        sent = len(messages)
+        prompt = response.usage.prompt_tokens + left_out
+        measured[:] = [mark for mark in measured if mark.messages < sent]
+        measured.append(Measured(sent, prompt))
+        measured.append(Measured(sent + 1, prompt + response.usage.completion_tokens))
 
         self._total_usage = self._total_usage + response.usage
         if (
@@ -252,13 +262,15 @@ class Agent:
                 self._name,
                 self._total_usage,
                 self._budget.tokens,
-                state=self._result(state, messages, response.content, "token_budget"),
+                state=self._result(
+                    messages, measured, response.content, "token_budget"
+                ),
             )
 
     def _result(
         self,
-        state: AgentState,
         messages: list[dict[str, Any]],
+        measured: list[Measured],
         output: Any,
         stop_reason: StopReason,
         paused: list[PendingHumanInput] | None = None,
@@ -269,6 +281,7 @@ class Agent:
             usage=self._total_usage,
             stop_reason=stop_reason,
             paused=paused or [],
+            measured=measured,
         )
 
     def _turns(
@@ -287,6 +300,7 @@ class Agent:
         allowed calls run now, with the arguments the model originally sent, and
         only then does the loop go back to the model with their results.
         """
+        measured = list(state.measured)
         approved = turn.settle(state, messages, self._name)
         if approved:
             # A human already approved these; the toolbox must not ask again.
@@ -296,8 +310,9 @@ class Agent:
             )
 
         for _ in range(self._budget.steps):
-            response = yield _Ask(messages)
-            self._account_for_usage(response, state, messages)
+            view, left_out = self._context.prune(messages, measured)
+            response = yield _Ask(view)
+            self._account_for_usage(response, messages, measured, left_out)
 
             final = find_final(response) if self._final_schema else None
             if final is not None:
@@ -313,7 +328,7 @@ class Agent:
                         ).to_dict()
                     )
                     continue
-                return self._result(state, messages, answer, "answer")
+                return self._result(messages, measured, answer, "answer")
 
             if not response.tool_calls:
                 messages.append(
@@ -327,8 +342,8 @@ class Agent:
                     continue
                 cut_short = response.finish_reason != "stop"
                 return self._result(
-                    state,
                     messages,
+                    measured,
                     response.content,
                     "truncated" if cut_short else "answer",
                 )
@@ -347,7 +362,9 @@ class Agent:
                 # call: letting the rest run first would half-apply a turn the
                 # human may be about to refuse.
                 turn.record_unrun(messages, ruling.allowed, turn.NOT_RUN)
-                return self._result(state, messages, "", "paused", paused=ruling.paused)
+                return self._result(
+                    messages, measured, "", "paused", paused=ruling.paused
+                )
 
             if ruling.allowed:
                 results = yield _Dispatch(ruling.allowed, ruling.ask)
@@ -358,9 +375,11 @@ class Agent:
                     limit=self._context.tool_result_chars,
                 )
                 if pending:
-                    return self._result(state, messages, "", "paused", paused=pending)
+                    return self._result(
+                        messages, measured, "", "paused", paused=pending
+                    )
 
-        return self._result(state, messages, "", "step_budget")
+        return self._result(messages, measured, "", "step_budget")
 
     def _passthrough(self, state: AgentState) -> AgentState:
         """Without a model an Agent is inert - a placeholder node in a Graph.
@@ -444,7 +463,7 @@ class Agent:
                     yield StepStarted(step)
                     started = time.monotonic()
                     async for event in self._model.astream_events(
-                        self._context.prune(request.messages), tools=schemas
+                        request.messages, tools=schemas
                     ):
                         if isinstance(event, TextDelta | ThinkingDelta):
                             yield event
@@ -501,7 +520,7 @@ class Agent:
                     yield StepStarted(step)
                     started = time.monotonic()
                     for event in self._model.stream_events(
-                        self._context.prune(request.messages), tools=schemas
+                        request.messages, tools=schemas
                     ):
                         if isinstance(event, TextDelta | ThinkingDelta):
                             yield event
