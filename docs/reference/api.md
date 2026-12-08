@@ -367,13 +367,13 @@ Graph(state_type: type)
 | --- | --- | --- |
 | `add` | `def add(*, name: str \| None = None, start: bool = False, end: bool = False)` | Decorator that registers a function as a node. |
 | `connect` | `def connect(source: Callable \| str, target: Callable \| str, *, condition: Callable[[Any], bool] \| None = None, loop: bool = False)` | Declares an edge, optionally conditional. `loop=True` marks a back-edge, re-running the loop head and everything downstream of it. |
-| `build` | `def build(*, on_event: GraphEventHook \| None = None) -> Executor` | `on_event` is called with every `GraphEvent` of every run, so `run()` can be observed; it may be async. Validates the graph (has a start node, fully reachable, no cycle whose back-edge is unmarked) and returns an `Executor`. |
+| `build` | `def build(*, on_event: GraphEventHook \| None = None, checkpointer: Checkpointer \| None = None) -> Executor` | `on_event` is called with every `GraphEvent` of every run, so `run()` can be observed; it may be async. Validates the graph (has a start node, fully reachable, no cycle whose back-edge is unmarked) and returns an `Executor`. With a `checkpointer`, a run given a `run_id` is saved after every wave. |
 
 ### `Executor`
 
 ```python
-async def run(state: Any = None, *, max_steps: int = 50) -> Any
-async def astream_events(state: Any = None, *, max_steps: int = 50) -> AsyncIterator[GraphEvent]
+async def run(state: Any = None, *, run_id: str | None = None, resume: Any = ..., max_steps: int = 50) -> Any
+async def astream_events(state: Any = None, *, run_id: str | None = None, resume: Any = ..., max_steps: int = 50) -> AsyncIterator[GraphEvent]
 def diagram() -> str
 ```
 
@@ -387,6 +387,12 @@ Taking a `loop=True` edge re-runs the loop head and everything downstream of it;
 `max_steps` raises `StepLimitExceeded`. Returned by `Graph.build()` — not constructed
 directly.
 
+With a checkpointer, `run_id` names the run it is saved under. Given a state, the run starts
+afresh under that id; given only a `run_id`, it carries on from its last checkpoint, and
+`resume` is the answer a waiting `interrupt()` returns. `max_steps` counts every wave of the
+run. A `run_id` without a checkpointer, an unknown `run_id`, `resume` with a state or for a run
+that isn't waiting, and a run saved by a graph with other nodes all raise `ConfigurationError`.
+
 `astream_events()` runs the graph the same way, yielding `NodeStarted(name)` for each node in
 a wave, then `NodeFinished(name, duration)` as each one ends, and finally
 `GraphFinished(state)`. `run()` is that stream drained down to the final state. A node that
@@ -396,6 +402,32 @@ raises cancels the others in its wave. The events are importable from `deepharne
 wave, `═` for start and end nodes, `▽` for a conditional edge, and back-edges routed up the
 right margin. It returns the string rather than printing it. See
 [Seeing the shape](../guide/graph.md#seeing-the-shape).
+
+### `interrupt`
+
+```python
+interrupt(value: Any = None) -> Any
+```
+
+Called inside a node: stops the run with `GraphInterrupted(node_name, value)` until someone
+answers. `Executor.run(run_id=..., resume=answer)` runs the node again from the top, and this
+call returns `answer`. Each call in a node gets its own answer, in order. Outside a node it
+raises `ConfigurationError`.
+
+### `Checkpointer` / `SqliteCheckpointer`
+
+```python
+class Checkpointer(ABC):
+    def save(self, run_id: str, checkpoint: Checkpoint) -> None: ...
+    def load(self, run_id: str) -> Checkpoint | None: ...
+
+SqliteCheckpointer(path: str | Path)
+```
+
+Stores the latest `Checkpoint` of each run. `SqliteCheckpointer` keeps them in one SQLite file
+with the standard library's `sqlite3`, pickled, so only open a database your application wrote;
+`close()` closes it. Subclass `Checkpointer` for other storage. A `Checkpoint` holds the run's
+`state` and its place in the graph; only a checkpointer needs to read it.
 
 ### `concat` / `merge_dicts`
 
@@ -415,6 +447,15 @@ ExecutionError(node_name: str, original: Exception)
 
 Raised by `Executor.run` when a node function raises; wraps the original exception with the
 name of the node that failed.
+
+### `GraphInterrupted`
+
+```python
+GraphInterrupted(node_name: str, value: Any = None)
+```
+
+Raised by `Executor.run` when a node called `interrupt(value)`. With a checkpointer the run is
+saved; carry it on with `run(run_id=..., resume=answer)`.
 
 ## Providers
 

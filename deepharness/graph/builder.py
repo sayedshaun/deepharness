@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from ..errors import ConfigurationError
 
 if TYPE_CHECKING:
+    from .checkpoint import Checkpointer
     from .executor import Executor, GraphEventHook
 
 StateT = TypeVar("StateT")
@@ -90,11 +91,17 @@ class Graph:
                 return name
         raise ConfigurationError(f"Function is not registered as a node: {ref!r}")
 
-    def build(self, *, on_event: GraphEventHook | None = None) -> Executor:
+    def build(
+        self,
+        *,
+        on_event: GraphEventHook | None = None,
+        checkpointer: Checkpointer | None = None,
+    ) -> Executor:
         """Validate the wiring and return the Executor that runs it.
 
         on_event, when given, is called with every event a run emits, so a
-        plain run() can be observed; see Executor.astream_events().
+        plain run() can be observed; see Executor.astream_events(). With a
+        checkpointer, a run given a run_id is saved after every wave.
         """
         from .executor import Executor
 
@@ -137,7 +144,12 @@ class Graph:
         ]
 
         return Executor(
-            self.nodes, predecessors, loops, self.state_type, on_event=on_event
+            self.nodes,
+            predecessors,
+            loops,
+            self.state_type,
+            on_event=on_event,
+            checkpointer=checkpointer,
         )
 
     def _has_incoming(self, name: str) -> bool:
