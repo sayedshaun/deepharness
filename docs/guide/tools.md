@@ -149,29 +149,49 @@ runs in your Python process, inside the `with` block or not:
 | Your `@tool` functions, including file tools | |
 | MCP servers, and graph nodes that don't call `box.run()` | |
 
-`async with box:` doesn't move the agent anywhere. It creates the sandbox's scratch directory,
-checks that `bwrap` works, and removes the directory when the block ends; an `arun()` inside the
-block runs exactly where it would outside it. So a tool that reads files is only as safe as its
+`async with box:` doesn't move the agent anywhere. It creates the sandbox's scratch space,
+checks that a command can run, and removes the scratch space when the block ends; an `arun()`
+inside the block runs exactly where it would outside it. So a tool that reads files is only as safe as its
 own code, which is what `Workspace.resolve()` is for, and a tool that returns `os.environ`
 hands your API keys to the model. Running the whole agent isolated would need a separate worker
 process with a protocol back to yours; deepharness doesn't do that. The
 [threat model](threat-model.md) covers what else stays yours to handle.
 
-`Bubblewrap` is the backend deepharness ships: Linux namespaces through the `bwrap`
-executable, with no daemon and no image.
+deepharness ships two backends. `Bubblewrap` uses Linux namespaces through the `bwrap`
+executable, with no daemon and no image. `Docker` runs each command in its own container from
+an image you choose, through the `docker` CLI: use it on macOS, or where the commands need a
+toolchain the host doesn't have.
 
-| | `Bubblewrap(workspace)` |
-| --- | --- |
-| Needs | `bwrap` on Linux, and a kernel that lets it create user namespaces |
-| Host files | system directories (`/usr`, `/etc`, ...) read-only, the workspace, no home directories |
-| Environment | cleared, so this process's API keys are not visible |
-| Lasts for the block | a scratch `/tmp` and `$HOME` |
-| Background processes | end with the command that started them |
-| Limits | time; memory and processes when you set them |
+| | `Bubblewrap(workspace)` | `Docker(image, workspace)` |
+| --- | --- | --- |
+| Needs | `bwrap` on Linux, and a kernel that lets it create user namespaces | `docker` on Linux or macOS, and an image with `sh` |
+| Host files | system directories (`/usr`, `/etc`, ...) read-only, the workspace, no home directories | the workspace only; the image's own files read-only |
+| Runs as | your user | your uid and gid, with no capabilities |
+| Environment | cleared, so this process's API keys are not visible | the image's own, plus `HOME=/tmp`; nothing from this process |
+| Lasts for the block | a scratch `/tmp` and `$HOME` | a volume at `/tmp`, which is also `$HOME` |
+| Background processes | end with the command that started them | end with the command's container |
+| Limits | time; memory and processes when you set them | the same |
 
-`writable=False` mounts the workspace read-only and `network=True` allows network access; the
-defaults are a writable workspace and no network. `read_only=[...]` mounts extra host paths
-read-only.
+On both, `writable=False` mounts the workspace read-only and `network=True` allows network
+access; the defaults are a writable workspace and no network. `Bubblewrap(read_only=[...])`
+mounts extra host paths read-only; with `Docker`, put what commands need into the image.
+
+```python
+from deepharness.sandbox import Docker
+
+with Docker("python:3.12-slim", "./project") as box:
+    print(box.run("python --version", timeout=60).stdout)
+```
+
+A container per command is what lets a timeout end everything the command started, and it
+costs a container start, usually a fraction of a second, on every `run`. The timeout counts
+that start too. `start()` runs one container to check the daemon and the image, and pulls the
+image if it is missing, so the first `start()` can take as long as the pull.
+
+The workspace is mounted at its own absolute path, so the Docker daemon has to be able to see
+it. On Docker Desktop that means a directory under a shared folder such as `/Users`; with
+Docker installed as a snap, a directory under your home. On Windows, use `Bubblewrap` or
+`Docker` from inside WSL.
 
 No shell state carries between commands: each `run` is a fresh `sh -c`, so `cd` and `export`
 last only for that command.
@@ -191,19 +211,21 @@ carries on. Past the process limit, starting another process fails, usually as
 `Cannot fork`. `max_processes` counts threads too, so leave room for a test runner or a
 compiler that uses many.
 
-The limits come from a cgroup that systemd creates for each command, so they need
-`systemd-run` and a systemd user session: true on most Linux desktops and servers you log in
-to, often not in a container or a CI job. `start()` reads the limits back from the cgroup and
-raises `ConfigurationError` if they are missing, so a sandbox never runs without a limit you
-asked for.
+With `Bubblewrap`, the limits come from a cgroup that systemd creates for each command, so
+they need `systemd-run` and a systemd user session: true on most Linux desktops and servers
+you log in to, often not in a container or a CI job. `start()` reads the limits back from the
+cgroup and raises `ConfigurationError` if they are missing, so a sandbox never runs without a
+limit you asked for. With `Docker`, they are the container's `--memory` (with no swap) and
+`--pids-limit`, and need nothing more.
 
 What a sandbox cannot hide is the workspace itself. A `.env` or a key file in it is readable by
 every command, so keep secrets out of a workspace an agent works in. `network=True` gives the
 command the network as this machine has it, not a list of allowed hosts.
 
 `start()` checks that a command can actually run, so a host where `bwrap` cannot create
-namespaces (some distributions restrict them) fails there with `ConfigurationError`, never by
-running the command outside the sandbox. A workspace of `/` is
+namespaces (some distributions restrict them), or where the Docker daemon or the image cannot
+be reached, fails there with `ConfigurationError`, never by running the command outside the
+sandbox. A workspace of `/` is
 refused, as is starting a sandbox that is already started.
 
 A sandbox is also what makes it reasonable to drop `requires_approval` from a command tool: the
