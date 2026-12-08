@@ -355,3 +355,42 @@ def test_a_limited_command_is_still_killed_on_timeout(make_limited, workspace):
         pytest.raises(subprocess.TimeoutExpired),
     ):
         sandbox.run("sleep 30", 1)
+
+
+@needs_bwrap
+def test_bwrap_keeps_only_the_mounted_part_of_path(workspace, monkeypatch):
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as tools:
+        monkeypatch.setenv(
+            "PATH",
+            ":".join(
+                [
+                    "/home/nobody/.local/bin",
+                    str(workspace / "bin"),
+                    "/usr/local/bin",
+                    "/usr/bin",
+                    "/snap/bin",
+                    ".",
+                    "/usr/bin",
+                    "/usr/bin/../../home/nobody",
+                    tools,
+                    "/bin",
+                ]
+            ),
+        )
+        with Bubblewrap(workspace, read_only=[tools]) as sandbox:
+            seen = sandbox.run('echo "$PATH"', 10).stdout.strip()
+
+    assert seen == f"/usr/local/bin:/usr/bin:{tools}:/bin"
+
+
+@needs_bwrap
+def test_bwrap_falls_back_to_standard_path(tmp_path, workspace, monkeypatch):
+    # bwrap found only through a directory the sandbox does not mount.
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "bwrap").symlink_to(shutil.which("bwrap"))
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    with Bubblewrap(workspace) as sandbox:
+        seen = sandbox.run('echo "$PATH"', 10).stdout.strip()
+
+    assert seen == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"

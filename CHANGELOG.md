@@ -32,6 +32,14 @@ breaking change raises the minor version.
   block. It takes the same `writable`, `network`, `max_output`, `max_memory_mb` and
   `max_processes` as `Bubblewrap`, and needs only the `docker` CLI.
 
+### Changed
+
+- `Bubblewrap` sets a command's `PATH` from this process's, keeping only the directories it
+  mounts read-only (system directories and `read_only=`), so a tool installed in, say,
+  `/usr/local/go/bin` is found. Directories the sandbox cannot see, such as a virtualenv or
+  `~/.local/bin`, are dropped, and so is the workspace, where a command could plant a fake
+  `git`. With nothing left, the standard directories are used as before.
+
 ### Fixed
 
 - `OpenAI` no longer sends `"strict": true` with an `output_schema`, which made OpenAI reject
