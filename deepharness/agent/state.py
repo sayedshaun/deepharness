@@ -169,6 +169,19 @@ class PendingHumanInput:
         return self.arguments is not None
 
 
+@dataclass(frozen=True, slots=True)
+class Measured:
+    """What the provider said the first `messages` messages of a transcript cost.
+
+    Taken from each response's usage rather than counted here: only the
+    provider's own tokenizer knows what a message costs, in any language, and a
+    count made here would be a guess. ContextPolicy prunes from these.
+    """
+
+    messages: int
+    tokens: int
+
+
 @dataclass(slots=True)
 class AgentState:
     """What a run consumed and produced, as fields rather than string keys.
@@ -183,6 +196,9 @@ class AgentState:
     usage: TokenUsage = field(default_factory=lambda: TokenUsage(0, 0, 0))
     stop_reason: StopReason | None = None
     paused: list[PendingHumanInput] = field(default_factory=list)
+    measured: list[Measured] = field(default_factory=list)
+    """Token counts the provider reported for leading parts of `messages`, oldest
+    first. Kept with the state so a resumed run can still prune what it measured."""
 
     def approve(self, call_id: str | None = None) -> AgentState:
         """Allow a paused call to run on the next run()/arun().
@@ -237,6 +253,7 @@ class AgentState:
             "usage": asdict(self.usage),
             "stop_reason": self.stop_reason,
             "paused": [asdict(pending) for pending in self.paused],
+            "measured": [asdict(mark) for mark in self.measured],
         }
 
     @classmethod
@@ -264,6 +281,10 @@ class AgentState:
                 if isinstance(pending, PendingHumanInput)
                 else PendingHumanInput(**pending)
                 for pending in data.get("paused") or ()
+            ],
+            measured=[
+                mark if isinstance(mark, Measured) else Measured(**mark)
+                for mark in data.get("measured") or ()
             ],
         )
 

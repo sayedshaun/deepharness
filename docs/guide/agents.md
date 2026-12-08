@@ -203,16 +203,27 @@ turn after it.
 `max_tokens` bounds the whole transcript and is **off** by default. Set it somewhere under the
 model's real window and the loop sends a pruned view — oldest turns dropped, with a note in
 their place — while `state.messages` keeps every message, so nothing is lost to you that only
-had to be kept from the provider. Pruning never drops the leading system prompt, never orphans
-a tool result from the turn that requested it, and always keeps the last `keep_last` messages
-(default 4). A transcript whose tail alone exceeds the budget is therefore sent over it: a
-bound is not worth breaking a turn's tool-call pairing for.
+had to be kept from the provider. Pruning never orphans a tool result from the turn that
+requested it, and always keeps the last `keep_last` messages (default 4). A transcript whose
+tail alone exceeds the budget is therefore sent over it: a bound is not worth breaking a turn's
+tool-call pairing for.
 
-The token figure behind `max_tokens` is an estimate (`estimate_tokens`, roughly four
-characters per token) rather than a real tokenizer, which would mean a per-vendor dependency.
-Treat it as a soft bound that keeps a long run away from a hard provider error, not as a way
-to predict a bill. Subclass `ContextPolicy` and override `prune()` to choose differently — the
-loop asks for a view of the transcript and does not care how it was chosen.
+Every token figure behind `max_tokens` comes from the provider: each response's
+`prompt_tokens` and `completion_tokens` say exactly what the transcript so far cost, in its own
+tokenizer, so the figures are right in any language. deepharness counts nothing itself. The
+loop keeps them in `state.measured`, which `to_dict()` saves with the rest of the state, so a
+resumed run can still prune. What follows from measuring rather than estimating:
+
+- **Only measured turns can be dropped.** The messages a run starts with, including the system
+  prompt and the task, are always sent.
+- **New tool results are not yet measured.** The check before a request knows everything up to
+  the model's last reply; the results added since are bounded by `tool_result_chars`. Leave
+  room for them between `max_tokens` and the real window.
+- **No usage, no pruning.** A provider or server that reports no usage is never pruned.
+
+Subclass `ContextPolicy` and override `prune(messages, measured)` to choose differently. It
+returns the view to send and how many measured tokens the view left out, which the loop adds to
+the next `prompt_tokens` to know what the whole transcript costs.
 
 ## Structured output
 

@@ -18,7 +18,7 @@ from deepharness.errors import ProviderError
 | Module | Holds |
 | --- | --- |
 | `deepharness` | `Agent`, `AgentState`, `Budget`, `Message`, `Toolbox`, `Ctx`, `tool`, `Finished`, `TextDelta`, `Graph`, `Executor`, `DeepHarnessError`, and all 15 providers |
-| `deepharness.agent` | the loop's own types — `ContextPolicy`, `estimate_tokens`, the progress events, `StopReason`, `PendingHumanInput`, `ToolSpec`, `FINAL_TOOL` |
+| `deepharness.agent` | the loop's own types — `ContextPolicy`, `Measured`, the progress events, `StopReason`, `PendingHumanInput`, `ToolSpec`, `FINAL_TOOL` |
 | `deepharness.graph` | `NodeSpec`, `concat`, `merge_dicts` |
 | `deepharness.providers` | `LLM` and the wire types, content blocks (`Text`, `Image`, `Document`, `Thinking`), `ReasoningLevel`, and the wrappers `Caching`/`Fallback`/`RateLimited`/`Retrying`/`Wrapping` |
 | `deepharness.tools` | `Permissions`, `Rule`, `Workspace`, `MCPServer`, `Transport` |
@@ -78,10 +78,13 @@ AgentState(
     usage: TokenUsage = TokenUsage(0, 0, 0),
     stop_reason: StopReason | None = None,
     paused: list[PendingHumanInput] = [],
+    measured: list[Measured] = [],
 )
 ```
 
-What a run consumed and produced. `stop_reason` is one of `"answer"`, `"step_budget"`,
+What a run consumed and produced. `measured` holds the token counts the provider reported for
+leading parts of `messages`, as `Measured(messages, tokens)`: the first `messages` messages
+cost `tokens`. `ContextPolicy` prunes from them. `stop_reason` is one of `"answer"`, `"step_budget"`,
 `"paused"`, `"token_budget"` or `"truncated"`. `answered` is `True` only when
 `stop_reason == "answer"`.
 `AgentState.of(value)` builds one from a prompt string, a list of messages, a dict of known
@@ -144,19 +147,12 @@ oldest turns first, with a note in their place — while `state.messages` keeps 
 it is `None` (no pruning) by default. Pruning never drops the leading system prompt, never
 orphans a tool result, and always keeps the last `keep_last` messages, so a transcript whose
 tail alone exceeds the budget is sent over it. Non-positive values raise `ConfigurationError`.
+Token figures come only from the provider's usage (`AgentState.measured`): the messages a run
+starts with are always sent, and a provider that reports no usage is never pruned.
 
 | Member | Signature | Description |
 | --- | --- | --- |
-| `prune` | `def prune(messages: list[dict]) -> list[dict]` | The transcript as it should be sent; returns the list unchanged when it fits. Override to prune differently. |
-
-### `estimate_tokens`
-
-```python
-estimate_tokens(messages: list[dict]) -> int
-```
-
-Approximate token cost of a transcript, at roughly four characters per token. A heuristic, not
-a tokenizer — a real count would mean a per-vendor dependency.
+| `prune` | `def prune(messages: list[dict], measured: Sequence[Measured]) -> tuple[list[dict], int]` | The transcript as it should be sent, and the measured tokens it left out; returns `(messages, 0)` when it fits. Override to prune differently. |
 
 ### `AgentEvent`
 
