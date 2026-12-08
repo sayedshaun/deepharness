@@ -27,6 +27,9 @@ breaking change raises the minor version.
 
 ### Fixed
 
+- `Bubblewrap(read_only=[...])` hid any path under `/tmp`, because the sandbox's scratch `/tmp`
+  was mounted over it; a path inside the workspace was likewise left writable. Read-only paths
+  are now mounted last, so both are visible and read-only.
 - `OpenAI` no longer sends `"strict": true` with an `output_schema`, which made OpenAI reject
   any schema with an optional field or without `"additionalProperties": false` — most Pydantic
   models. Strict mode is now opt-in with `OpenAI(..., strict_schema=True)`, for gateways too;
