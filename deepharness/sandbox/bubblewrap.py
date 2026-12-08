@@ -151,11 +151,14 @@ class Bubblewrap(Sandbox):
             raise ConfigurationError("Bubblewrap.run outside its `with` block")
         root = str(self.workspace.root)
         argv = [*self._scope(), "bwrap"]
-        for path in (*_SYSTEM_DIRS, *self._read_only):
+        for path in _SYSTEM_DIRS:
             argv += ["--ro-bind-try", path, path]
         argv += ["--dev", "/dev", "--proc", "/proc"]
         argv += ["--bind", str(self._scratch), "/tmp"]
         argv += ["--bind" if self._writable else "--ro-bind", root, root]
+        # Last, so neither /tmp nor the workspace is mounted over them.
+        for path in self._read_only:
+            argv += ["--ro-bind-try", path, path]
         argv += ["--chdir", root]
         argv += ["--unshare-all", *(["--share-net"] if self._network else [])]
         # The sandbox dies with bwrap, so the timeout kill reaches every child.
