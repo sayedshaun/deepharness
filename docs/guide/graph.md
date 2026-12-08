@@ -233,8 +233,86 @@ graph.connect(review, publish, condition=lambda s: s.approved)
 graph.connect(review, revise, condition=lambda s: not s.approved)
 ```
 
-This covers "block until a human responds while the process runs." Pausing a run and resuming
-it days later would need state persistence, which the executor does not do today.
+This covers "block until a human responds while the process runs." To stop the run itself
+and pick it up later, even days later in another process, use
+[`interrupt()`](#pausing-for-an-answer) with a checkpointer.
+
+## Checkpoints and resuming
+
+Build the graph with a checkpointer and give each run an id. The run is saved after every
+wave, so it can carry on after a crash instead of starting over:
+
+```python
+from deepharness.graph import SqliteCheckpointer
+
+executor = graph.build(checkpointer=SqliteCheckpointer("runs.db"))
+
+final = await executor.run(State(topic="..."), run_id="post-42")  # a new run
+final = await executor.run(
+    run_id="post-42"
+)  # after a crash: carry on from the last wave
+```
+
+A run given a state starts afresh under that id; one given only a `run_id` carries on from
+where it was saved. What's saved is your state plus the run's place in the graph: which nodes
+have run, which branches a condition ruled out, and what runs next. So a resumed run doesn't
+repeat work, re-check old conditions, or reset a loop's count toward `max_steps`. A crash loses
+at most the wave that was running, and that wave runs again, so a node with side effects, such
+as sending an email, should be safe to run twice.
+
+### Pausing for an answer
+
+`interrupt(value)` stops the run until someone answers `value`. Resume with the answer, and the
+node runs again from the top, this time getting the answer back from `interrupt()`:
+
+```python
+from deepharness.graph import GraphInterrupted, interrupt
+
+
+@graph.add()
+def review(state: State) -> State:
+    state.approved = interrupt("Approve the draft?")
+    return state
+
+
+try:
+    final = await executor.run(State(topic="..."), run_id="post-42")
+except GraphInterrupted as stop:
+    print(stop.node_name, "asks:", stop.value)  # review asks: Approve the draft?
+
+# later, in any process with the same checkpointer
+final = await executor.run(run_id="post-42", resume=True)
+```
+
+Because the node starts over, code before `interrupt()` runs again on resume: keep it free of
+side effects. A node may call `interrupt()` more than once; each call stops the run in turn,
+and each resume answers the next one. Other nodes in the interrupted wave run again too, since
+their results were never merged.
+
+### `SqliteCheckpointer`
+
+`SqliteCheckpointer(path)` keeps the latest checkpoint of each run in one SQLite file, using
+only the standard library. It pickles the state, so any state works, including one that holds
+an `AgentState`, but unpickling runs code: only open a database your application wrote. The
+state's class must be importable at module level so a later process can load it.
+
+For other storage, subclass `Checkpointer` and implement its two methods:
+
+```python
+from deepharness.graph import Checkpoint, Checkpointer
+
+
+class RedisCheckpointer(Checkpointer):
+    def __init__(self, client):
+        self._client = client
+
+    def save(self, run_id: str, checkpoint: Checkpoint) -> None:
+        self._client.set(f"run:{run_id}", pickle.dumps(checkpoint))
+
+    def load(self, run_id: str) -> Checkpoint | None:
+        data = self._client.get(f"run:{run_id}")
+        return None if data is None else pickle.loads(data)
+```
 
 ## Errors
 

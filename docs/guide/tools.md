@@ -167,7 +167,7 @@ toolchain the host doesn't have.
 | Needs | `bwrap` on Linux, and a kernel that lets it create user namespaces | `docker` on Linux or macOS, and an image with `sh` |
 | Host files | system directories (`/usr`, `/etc`, ...) read-only, the workspace, no home directories | the workspace only; the image's own files read-only |
 | Runs as | your user | your uid and gid, with no capabilities |
-| Environment | cleared, so this process's API keys are not visible | the image's own, plus `HOME=/tmp`; nothing from this process |
+| Environment | cleared, so this process's API keys are not visible; `PATH` is yours, keeping only the directories mounted read-only | the image's own, plus `HOME=/tmp`; nothing from this process |
 | Lasts for the block | a scratch `/tmp` and `$HOME` | a volume at `/tmp`, which is also `$HOME` |
 | Background processes | end with the command that started them | end with the command's container |
 | Limits | time; memory and processes when you set them | the same |
