@@ -18,12 +18,27 @@ breaking change raises the minor version.
 
 ### Added
 
+- Graph checkpoints. `graph.build(checkpointer=SqliteCheckpointer("runs.db"))` saves a run
+  given a `run_id` after every wave, and `executor.run(run_id=...)` carries it on from there
+  instead of starting over, so a crash loses at most one wave. Inside a node,
+  `interrupt(value)` stops the run with `GraphInterrupted`; `run(run_id=..., resume=answer)`
+  continues it, in the same process or days later in another, and `interrupt()` returns the
+  answer. `SqliteCheckpointer` uses only the standard library; subclass `Checkpointer` for
+  other storage.
 - `deepharness.sandbox.Docker(image, workspace)`, a second sandbox backend for macOS and for
   commands that need an image's toolchain. Each command runs in its own container from
   `image`, as your uid and gid with no capabilities, a read-only image filesystem, no network
   unless `network=True` and none of your environment; a volume at `/tmp` lasts for the `with`
   block. It takes the same `writable`, `network`, `max_output`, `max_memory_mb` and
   `max_processes` as `Bubblewrap`, and needs only the `docker` CLI.
+
+### Changed
+
+- `Bubblewrap` sets a command's `PATH` from this process's, keeping only the directories it
+  mounts read-only (system directories and `read_only=`), so a tool installed in, say,
+  `/usr/local/go/bin` is found. Directories the sandbox cannot see, such as a virtualenv or
+  `~/.local/bin`, are dropped, and so is the workspace, where a command could plant a fake
+  `git`. With nothing left, the standard directories are used as before.
 
 ### Fixed
 

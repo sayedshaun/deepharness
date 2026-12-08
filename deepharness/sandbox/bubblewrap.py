@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -24,7 +25,8 @@ class Bubblewrap(Sandbox):
 
     System directories are mounted read-only, the workspace read-write unless
     `writable=False`, and home directories not at all. The environment is
-    cleared, so API keys held by this process are not visible to the command.
+    cleared, so API keys held by this process are not visible to the command;
+    `PATH` is this process's, keeping only the directories mounted read-only.
     `/tmp` and `$HOME` are a scratch directory that lives as long as the
     sandbox does. Each command gets its own process namespace, so nothing it
     starts outlives it.
@@ -66,6 +68,18 @@ class Bubblewrap(Sandbox):
         self._writable = writable
         self._network = network
         self._read_only = tuple(str(Path(p).expanduser().resolve()) for p in read_only)
+        # This process's PATH, keeping only directories mounted read-only: the
+        # rest is invisible inside, and the workspace is writable, where a
+        # command could plant a fake `git` for the next one.
+        mounted = [Path(d) for d in (*_SYSTEM_DIRS, *self._read_only)]
+        entries = dict.fromkeys(os.environ.get("PATH", "").split(":"))
+        visible = [
+            entry
+            for entry in entries
+            if os.path.isabs(entry)
+            and any(Path(os.path.normpath(entry)).is_relative_to(d) for d in mounted)
+        ]
+        self._path = ":".join(visible) or _PATH
         self._scratch: Path | None = None
 
     def start(self) -> None:
@@ -149,6 +163,6 @@ class Bubblewrap(Sandbox):
         argv += ["--unshare-all", *(["--share-net"] if self._network else [])]
         # The sandbox dies with bwrap, so the timeout kill reaches every child.
         argv += ["--die-with-parent", "--new-session", "--clearenv"]
-        argv += ["--setenv", "PATH", _PATH, "--setenv", "HOME", "/tmp"]
+        argv += ["--setenv", "PATH", self._path, "--setenv", "HOME", "/tmp"]
         argv += ["sh", "-c", command]
         return run_process(argv, self.workspace.root, timeout, self._max_output)

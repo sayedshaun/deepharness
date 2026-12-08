@@ -10,6 +10,7 @@ __all__ = [
     "ConfigurationError",
     "DeepHarnessError",
     "ExecutionError",
+    "GraphInterrupted",
     "HumanInputRequired",
     "MCPError",
     "OutputValidationError",
@@ -100,6 +101,19 @@ class ExecutionError(DeepHarnessError):
         self.node_name = node_name
         self.original = original
         super().__init__(f"Node '{node_name}' failed: {original!r}")
+
+
+class GraphInterrupted(DeepHarnessError):
+    """Raised when a graph node called interrupt(): the run is waiting on an answer.
+
+    `value` is what the node passed to interrupt(). With a checkpointer, the
+    run is saved, and `executor.run(run_id=..., resume=answer)` carries it on.
+    """
+
+    def __init__(self, node_name: str, value: Any = None):
+        self.node_name = node_name
+        self.value = value
+        super().__init__(f"Node '{node_name}' is waiting on an answer: {value!r}")
 
 
 class ConcurrentUpdateError(DeepHarnessError):

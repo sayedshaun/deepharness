@@ -376,3 +376,42 @@ def test_bwrap_read_only_inside_the_workspace_stays_read_only(workspace):
         assert sandbox.run("echo bad > .git/HEAD", 10).returncode != 0
 
     assert (workspace / ".git" / "HEAD").read_text() == "ref: main"
+
+
+@needs_bwrap
+def test_bwrap_keeps_only_the_mounted_part_of_path(workspace, monkeypatch):
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as tools:
+        monkeypatch.setenv(
+            "PATH",
+            ":".join(
+                [
+                    "/home/nobody/.local/bin",
+                    str(workspace / "bin"),
+                    "/usr/local/bin",
+                    "/usr/bin",
+                    "/snap/bin",
+                    ".",
+                    "/usr/bin",
+                    "/usr/bin/../../home/nobody",
+                    tools,
+                    "/bin",
+                ]
+            ),
+        )
+        with Bubblewrap(workspace, read_only=[tools]) as sandbox:
+            seen = sandbox.run('echo "$PATH"', 10).stdout.strip()
+
+    assert seen == f"/usr/local/bin:/usr/bin:{tools}:/bin"
+
+
+@needs_bwrap
+def test_bwrap_falls_back_to_standard_path(tmp_path, workspace, monkeypatch):
+    # bwrap found only through a directory the sandbox does not mount.
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "bwrap").symlink_to(shutil.which("bwrap"))
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    with Bubblewrap(workspace) as sandbox:
+        seen = sandbox.run('echo "$PATH"', 10).stdout.strip()
+
+    assert seen == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
