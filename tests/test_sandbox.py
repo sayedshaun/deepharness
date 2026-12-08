@@ -355,3 +355,24 @@ def test_a_limited_command_is_still_killed_on_timeout(make_limited, workspace):
         pytest.raises(subprocess.TimeoutExpired),
     ):
         sandbox.run("sleep 30", 1)
+
+
+@needs_bwrap
+def test_bwrap_read_only_paths_under_tmp_are_visible(workspace):
+    with tempfile.TemporaryDirectory() as extra:  # under /tmp
+        (Path(extra) / "note.txt").write_text("visible")
+
+        with Bubblewrap(workspace, read_only=[extra]) as sandbox:
+            assert sandbox.run(f"cat {extra}/note.txt", 10).stdout == "visible"
+
+
+@needs_bwrap
+def test_bwrap_read_only_inside_the_workspace_stays_read_only(workspace):
+    (workspace / ".git").mkdir()
+    (workspace / ".git" / "HEAD").write_text("ref: main")
+
+    with Bubblewrap(workspace, read_only=[workspace / ".git"]) as sandbox:
+        assert sandbox.run("echo hi > made.txt", 10).returncode == 0
+        assert sandbox.run("echo bad > .git/HEAD", 10).returncode != 0
+
+    assert (workspace / ".git" / "HEAD").read_text() == "ref: main"
