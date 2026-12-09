@@ -3,7 +3,11 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
-## Unreleased
+## 0.5.0 — 2026-12-09
+
+The release that lets a run survive: graph runs save a checkpoint after every wave and pick up
+after a crash or a human's answer, sandboxes gain a Docker backend for macOS, and context
+pruning counts tokens the way the provider does, in any language.
 
 ### Breaking
 
