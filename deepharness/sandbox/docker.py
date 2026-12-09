@@ -13,7 +13,6 @@ from ..errors import ConfigurationError
 from ..tools.workspace import Workspace
 from .base import MAX_OUTPUT, Sandbox, run_process
 
-# Long enough to pull the image, which the first container needs.
 _START_TIMEOUT = 600
 
 
@@ -80,7 +79,8 @@ class Docker(Sandbox):
             )
         self._volume = volume
         # An unreachable daemon or a missing image would otherwise look like
-        # every command failing.
+        # every command failing. The timeout is long enough to pull the image,
+        # which the first container needs.
         probe = self._run("true", _START_TIMEOUT)
         if probe.returncode != 0:
             self.stop()
