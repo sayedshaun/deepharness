@@ -21,7 +21,7 @@ from deepharness.errors import ProviderError
 | `deepharness.agent` | the loop's own types — `ContextPolicy`, `Measured`, the progress events, `StopReason`, `PendingHumanInput`, `ToolSpec`, `FINAL_TOOL` |
 | `deepharness.graph` | `NodeSpec`, `concat`, `merge_dicts` |
 | `deepharness.providers` | `LLM` and the wire types, content blocks (`Text`, `Image`, `Document`, `Thinking`), `ReasoningLevel`, and the wrappers `Caching`/`Fallback`/`RateLimited`/`Retrying`/`Wrapping` |
-| `deepharness.tools` | `Permissions`, `Rule`, `Workspace`, `MCPServer`, `Transport` |
+| `deepharness.tools` | `Permissions`, `Rule`, `Workspace`, `MCPServer`, `Transport`, `Memory`, `SqliteMemory` |
 | `deepharness.sandbox` | `Sandbox`, `Bubblewrap`, `Docker` |
 | `deepharness.errors` | every exception; only `DeepHarnessError` is re-exported at the root |
 
@@ -260,6 +260,22 @@ The one directory a tool may touch. `resolve(path)` returns an absolute path ins
 or raises `OutsideWorkspace`; resolution is symlink-aware, so a link inside the root pointing
 out of it is refused. `relative(path)` renders a resolved path as the model should see it. A
 root that is not an existing directory raises `ConfigurationError`.
+
+### `Memory` / `SqliteMemory`
+
+```python
+class Memory(ABC):
+    def add(self, namespace: str, fact: str) -> None: ...
+    def search(self, namespace: str, query: str, limit: int = 5) -> list[str]: ...
+    def recent(self, namespace: str, limit: int = 20) -> list[str]: ...
+
+SqliteMemory(path: str | Path)
+```
+
+From `deepharness.tools`. Facts kept across conversations, apart per namespace. `search`
+returns the facts matching any word of the query, best first; `recent` the latest, newest
+first. `SqliteMemory` keeps them in one SQLite file with an FTS5 full-text index, safe to share
+across threads; `close()` closes it. Subclass `Memory` for other storage.
 
 ### `Sandbox`
 
