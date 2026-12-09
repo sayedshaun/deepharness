@@ -308,6 +308,32 @@ The three decisions play out like this:
   find another way instead of retrying. Nothing pauses; a turn where everything was refused
   simply goes back to the model.
 
+## Memory: facts across conversations
+
+A [checkpoint](graph.md#checkpoints-and-resuming) keeps one run. `Memory` keeps facts that
+outlive it, such as a user's preferences, for every later conversation, with one namespace per
+user or tenant so nothing leaks between them:
+
+```python
+from deepharness.tools import SqliteMemory
+
+memory = SqliteMemory("memory.db")
+memory.add("shaun", "The user is vegetarian.")
+memory.recent("shaun")  # newest first
+memory.search(
+    "shaun", "diet vegetarian"
+)  # best match first; a fact matching any word counts
+```
+
+`SqliteMemory` keeps every fact in one SQLite file and searches it with SQLite's full-text
+index. A query is split into words and each one is quoted, so text from the model is never
+read as search syntax. Subclass `Memory` for other storage, or for search by meaning with
+embeddings.
+
+It is storage only. Which facts are saved, and how they reach the model, are decisions about
+your agent: [the memory example](example-tools.md#long-term-memory) gives the model tools to
+save and search, and loads the user's facts into the system prompt before a run.
+
 ## Tools from an MCP server
 
 `MCPServer` connects to a [Model Context Protocol](https://modelcontextprotocol.io) server and

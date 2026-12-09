@@ -224,3 +224,68 @@ async def web_search(query: str) -> str:
 The same shape works for any search API: call it, then return text the model can cite, with
 URLs included. The tool is async, so drive the agent with `arun()`. An agent that runs many
 searches should share one `httpx.AsyncClient` rather than open one per call.
+
+## Long-term memory
+
+A [checkpointer](graph.md#checkpoints-and-resuming) brings back one run where it stopped.
+Memory is different: facts that outlive the conversation they were said in, such as a user's
+preferences, kept for every later conversation with that user.
+[`SqliteMemory`](tools.md#memory-facts-across-conversations) stores them; these tools let the
+model save and search them, kept apart per user through `deps`.
+
+```python
+from dataclasses import dataclass
+
+from deepharness import Ctx, tool
+from deepharness.tools import Memory
+
+
+@dataclass
+class User:
+    id: str
+    memory: Memory
+
+
+@tool
+def remember(fact: str, ctx: Ctx) -> str:
+    """Save a lasting fact about the user, such as a preference or a detail of
+    their work, as one full sentence. Not for things that only matter now."""
+    ctx.deps.memory.add(ctx.deps.id, fact)
+    return "Saved."
+
+
+@tool
+def recall(query: str, ctx: Ctx) -> str:
+    """Search what you know about the user from earlier conversations, by a few
+    keywords."""
+    facts = ctx.deps.memory.search(ctx.deps.id, query)
+    return "\n".join(f"- {fact}" for fact in facts) or "Nothing saved about that."
+```
+
+Do not rely on the model to call `recall` before it answers: small models often don't, and
+answer as if they knew nothing. Put the user's recent facts in the system prompt when the
+conversation starts, and leave `recall` for searching further back:
+
+```python
+from deepharness import Agent, Message
+from deepharness.tools import SqliteMemory
+
+user = User("shaun", SqliteMemory("memory.db"))
+known = (
+    "\n".join(f"- {fact}" for fact in user.memory.recent(user.id)) or "- Nothing yet."
+)
+system = (
+    "You are a helpful assistant. When the user tells you something lasting about "
+    f"themselves, remember it.\n\nWhat you know about this user:\n{known}"
+)
+
+agent = Agent(model, tools=[remember, recall])
+state = await agent.arun(
+    [Message.system(system), Message.human("Suggest a dinner I could cook tonight.")],
+    deps=user,
+)
+```
+
+Whatever the model saves comes back in later system prompts, so a fact copied from a web page
+or a file can carry instructions into every later conversation. Save only what the user said,
+or let the user review what is kept.

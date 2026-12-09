@@ -3,6 +3,15 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
+## Unreleased
+
+### Added
+
+- Long-term memory: `Memory`, an interface for facts kept across conversations, one namespace
+  per user, and `SqliteMemory`, which keeps them in one SQLite file searched by its full-text
+  index. Both are in `deepharness.tools`. Storage only: the example tools show `remember` and
+  `recall` over it, with the user's facts loaded into the system prompt before a run.
+
 ## 0.5.0 — 2026-12-09
 
 The release that lets a run survive: graph runs save a checkpoint after every wave and pick up
