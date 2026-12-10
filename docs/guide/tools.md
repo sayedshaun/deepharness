@@ -292,6 +292,19 @@ they are meant not to name one tool.
 A rule narrowed to arguments matches both sides as `fnmatch` globs, and a rule that mentions an
 argument the call did not send does not match — an absent argument cannot be vouched for.
 
+Arguments match as written, so `{"path": "checks.py"}` does not cover `./checks.py` or
+`tests/../checks.py`. Name path arguments in `paths` and both the value and the pattern are
+normalized with `posixpath.normpath` before matching:
+
+```python
+deny=[Rule("write_file", {"path": "tests/*"}, paths=("path",))]
+```
+
+Normalization is lexical: it does not follow symlinks or turn a relative path into an absolute
+one, so a model that sends `/work/tests/a.py` still needs a pattern for that form. It is opt-in
+because the same cleanup would corrupt a URL or a shell command. A file tool should still
+resolve its path through `Workspace.resolve()`.
+
 `deny` wins over `allow`, which wins over `ask`. That ordering is what makes a policy safe to
 widen: adding an `allow` can never quietly override a `deny` already written down.
 
