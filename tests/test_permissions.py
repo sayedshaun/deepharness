@@ -67,6 +67,65 @@ def test_a_tool_name_may_be_a_pattern():
     assert Rule("read_*").matches("read_file", {})
 
 
+def test_an_argument_matches_as_written_by_default():
+    rule = Rule("read_file", {"path": "checks.py"})
+
+    assert rule.matches("read_file", {"path": "checks.py"})
+    assert not rule.matches("read_file", {"path": "./checks.py"})
+
+
+@pytest.mark.parametrize(
+    "path", ["checks.py", "./checks.py", "tests/../checks.py", ".//checks.py"]
+)
+def test_a_path_argument_is_normalized_before_matching(path):
+    rule = Rule("read_file", {"path": "checks.py"}, paths=("path",))
+
+    assert rule.matches("read_file", {"path": path})
+
+
+def test_a_path_pattern_is_normalized_too():
+    rule = Rule("read_file", {"path": "./tests/*"}, paths=("path",))
+
+    assert rule.matches("read_file", {"path": "tests/test_a.py"})
+    assert not rule.matches("read_file", {"path": "src/a.py"})
+
+
+def test_path_normalization_does_not_make_a_path_absolute():
+    rule = Rule("read_file", {"path": "checks.py"}, paths=("path",))
+
+    assert not rule.matches("read_file", {"path": "/work/checks.py"})
+
+
+def test_paths_may_be_given_as_one_name():
+    assert Rule("read_file", {"path": "a"}, paths="path").paths == ("path",)
+
+
+def test_paths_must_name_an_argument_the_rule_matches_on():
+    with pytest.raises(ConfigurationError, match="pth"):
+        Rule("read_file", {"path": "checks.py"}, paths=("pth",))
+
+
+def test_a_path_rule_denies_a_rewritten_path():
+    provider = ScriptedProvider(
+        [
+            call_turn(("read_file", {"path": "tests/../checks.py"})),
+            CompletionResponse("refused"),
+        ]
+    )
+    agent = Agent(
+        provider,
+        tools=[read_file],
+        permissions=Permissions(
+            deny=[Rule("read_file", {"path": "checks.py"}, paths=("path",))]
+        ),
+    )
+
+    state = agent.run("read the tests")
+
+    assert RAN == []
+    assert any("Denied by policy" in m["content"] for m in state.messages)
+
+
 def test_an_empty_rule_is_refused():
     with pytest.raises(ConfigurationError):
         Rule("")

@@ -9,6 +9,7 @@ trusted differently in two places.
 
 from __future__ import annotations
 
+import posixpath
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -29,14 +30,33 @@ class Rule:
     without covering `git push`. An argument the rule does not mention is
     unconstrained, and a rule mentioning an argument the call did not send does
     not match - an absent argument cannot be vouched for.
+
+    Matching is on the string as sent, so `checks.py` does not cover
+    `./checks.py` or `tests/../checks.py`. Name an argument in `paths` and both
+    its value and its pattern are normalized first (`posixpath.normpath`):
+
+        Rule("write_file", {"path": "tests/*"}, paths=("path",))
+
+    Normalization is lexical. It does not resolve symlinks or make a relative
+    path absolute, so an absolute path still needs a pattern of its own. It is
+    opt-in because the same cleanup would corrupt a URL or a shell command.
     """
 
     tool: str
     arguments: dict[str, str] | None = None
+    paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.tool:
             raise ConfigurationError("Rule.tool must name a tool or a pattern")
+        paths = (self.paths,) if isinstance(self.paths, str) else tuple(self.paths)
+        unknown = sorted(set(paths) - set(self.arguments or {}))
+        if unknown:
+            raise ConfigurationError(
+                f"Rule.paths names arguments the rule does not match on: "
+                f"{', '.join(unknown)}"
+            )
+        object.__setattr__(self, "paths", paths)
 
     @property
     def is_pattern(self) -> bool:
@@ -53,7 +73,10 @@ class Rule:
         for key, pattern in (self.arguments or {}).items():
             if key not in arguments:
                 return False
-            if not fnmatchcase(str(arguments[key]), pattern):
+            value = str(arguments[key])
+            if key in self.paths:
+                value, pattern = posixpath.normpath(value), posixpath.normpath(pattern)
+            if not fnmatchcase(value, pattern):
                 return False
         return True
 
