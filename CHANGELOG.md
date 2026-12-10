@@ -3,6 +3,14 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
+## Unreleased
+
+### Added
+
+- `Rule(paths=...)` names arguments that hold file paths. Their values and patterns are
+  normalized with `posixpath.normpath` before matching, so a rule on `checks.py` also covers
+  `./checks.py` and `tests/../checks.py`. Without it, arguments still match as written.
+
 ## 0.5.1 — 2026-12-09
 
 The release that lets an agent remember a user across conversations: a store for lasting facts,
