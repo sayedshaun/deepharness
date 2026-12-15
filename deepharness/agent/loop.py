@@ -287,18 +287,12 @@ class Agent:
     def _turns(
         self, state: AgentState, messages: list[dict[str, Any]]
     ) -> Generator[_Ask | _Dispatch, Any, AgentState]:
-        """The think/act loop itself, with the I/O lifted out of it.
+        """The think/act loop, with its I/O lifted out.
 
-        The loop yields the work it needs done - a model call, or a round of
-        tool calls - and its driver performs that work and sends the result
-        back. run() can then stay a genuinely synchronous path and arun() a
-        concurrent one, while everything they agree on (the step budget, stop
-        reasons, pausing for a human, feeding a failed tool back to the model)
-        lives here once instead of being maintained in two copies.
-
-        A run that starts from a paused state settles the approvals first: the
-        allowed calls run now, with the arguments the model originally sent, and
-        only then does the loop go back to the model with their results.
+        It yields the work it needs - a model call or a round of tool calls -
+        and the driver sends back the result, so the sync and async drivers
+        share one loop. A paused state's approved calls run first, with the
+        model's original arguments.
         """
         measured = list(state.measured)
         approved = turn.settle(state, messages, self._name)
@@ -320,8 +314,7 @@ class Agent:
                 try:
                     answer = coerce(self._output, final.arguments)
                 except OutputValidationError as exc:
-                    # Same courtesy a failing tool gets: hand the model the
-                    # error so it can call FINAL_TOOL again with valid fields.
+                    # Like a failing tool: the model gets the error and retries.
                     messages.append(
                         Message.tool(
                             f"Error: {exc}", name=FINAL_TOOL, call_id=final.id
@@ -358,9 +351,7 @@ class Agent:
             ruling = turn.rule(self._tools, wanted, self._permissions)
             turn.record_unrun(messages, ruling.denied, turn.DENIED)
             if ruling.paused:
-                # Nothing in this turn runs until the human rules on the gated
-                # call: letting the rest run first would half-apply a turn the
-                # human may be about to refuse.
+                # Run none of the turn until the human rules: they may refuse it.
                 turn.record_unrun(messages, ruling.allowed, turn.NOT_RUN)
                 return self._result(
                     messages, measured, "", "paused", paused=ruling.paused
@@ -380,15 +371,6 @@ class Agent:
                     )
 
         return self._result(messages, measured, "", "step_budget")
-
-    def _passthrough(self, state: AgentState) -> AgentState:
-        """Without a model an Agent is inert - a placeholder node in a Graph.
-
-        Returns the state untouched rather than announcing itself: printing from
-        inside the agent would make this path untestable without capturing
-        stdout, and a library has no business writing to a caller's console.
-        """
-        return state
 
     def _schemas(self) -> list[dict[str, Any]] | None:
         schemas = self._tools.schemas()
@@ -413,13 +395,11 @@ class Agent:
     async def astream_events(
         self, state: Any = None, *, deps: Any = None
     ) -> AsyncIterator[AgentEvent]:
-        """Drive one run, emitting prose as it arrives then the final state.
+        """Drive one run, emitting its progress and then the final state.
 
-        The only async driver: arun() consumes this and keeps the last event, so
-        the loop's mechanics - budget, approvals, tool dispatch - exist once
-        rather than once per public method. Providers that cannot really stream
-        still work here; their turn simply arrives as a single delta. Each event
-        goes to on_event, when one was given, before the caller sees it.
+        The one async driver: arun() keeps its last event. A provider that
+        cannot stream sends its turn as a single delta. on_event sees each
+        event before the caller does.
         """
         async for event in self._events(state, deps):
             if self._on_event is not None:
@@ -447,7 +427,7 @@ class Agent:
     async def _events(self, state: Any, deps: Any) -> AsyncIterator[AgentEvent]:
         state = AgentState.of(state)
         if self._model is None:
-            yield Finished(self._passthrough(state))
+            yield Finished(state)  # a placeholder node: state passes through
             return
 
         ctx = Ctx(state=state, deps=deps)
@@ -471,9 +451,8 @@ class Agent:
                             outcome = event.response
                     yield StepFinished(step, outcome.usage, time.monotonic() - started)
                 elif any(request.ask):
-                    # A call the toolbox asks about runs in the model's order,
-                    # one at a time: gathering would run the calls after it
-                    # while the human is still deciding, even if they refuse.
+                    # One at a time, in order: no later call may run while a
+                    # human is still deciding on an earlier one.
                     results: list[Any] = []
                     for call, ask in zip(request.calls, request.ask, strict=True):
                         yield ToolStarted(call.name, call.arguments, call.id)
@@ -488,9 +467,8 @@ class Agent:
                 else:
                     for call in request.calls:
                         yield ToolStarted(call.name, call.arguments, call.id)
-                    # Results are recorded in call order, as providers require,
-                    # but reported in completion order, so a fast tool is not
-                    # shown as running until the slowest one in its turn ends.
+                    # Recorded in call order, as providers require, but
+                    # reported as each one finishes.
                     outcome = [None] * len(request.calls)
                     dispatched = self._dispatch(request.calls, ctx)
                     async for index, result, took in dispatched:
@@ -504,7 +482,7 @@ class Agent:
     def _events_sync(self, state: Any, deps: Any) -> Iterator[AgentEvent]:
         state = AgentState.of(state)
         if self._model is None:
-            yield Finished(self._passthrough(state))
+            yield Finished(state)
             return
 
         ctx = Ctx(state=state, deps=deps)
@@ -585,12 +563,8 @@ class Agent:
                 task.cancel()
 
     def _finished(self, call: Any, result: Any, duration: float) -> ToolFinished | None:
-        """How one dispatched call ended, or None if it is not over.
-
-        A tool that asked a human has produced no result yet - the run is about
-        to pause on it - so it gets no event rather than one reporting its own
-        question as an error.
-        """
+        """How one call ended, or None for a tool that asked a human: it has no
+        result yet, and the run is about to pause on it."""
         if isinstance(result, HumanInputRequired):
             return None
         content, failed = turn.render(result, limit=self._context.tool_result_chars)
@@ -627,14 +601,10 @@ async def _timed(awaitable: Any) -> tuple[Any, float]:
 
 
 def _check_rules(tools: Toolbox, permissions: Permissions | None) -> None:
-    """Refuse a gating rule that names a tool this agent does not have.
+    """Refuse a deny or ask rule naming a tool this agent does not have.
 
-    A misspelled rule matches no call at all, which for a deny rule means the
-    thing it was written to forbid runs. Silence is the worst outcome here, so
-    it is an error at construction rather than a surprise at runtime.
-
-    Only the gating rules are checked - see Permissions.gates - and pattern
-    rules are left alone, since they are meant not to name one tool.
+    A misspelled deny rule matches nothing, so what it forbids would run.
+    Pattern rules are skipped: they are meant not to name one tool.
     """
     if permissions is None or not tools:
         return
