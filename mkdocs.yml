@@ -81,6 +81,7 @@ nav:
       - Deep research: guide/research.md
       - Threat model: guide/threat-model.md
   - Examples: examples.md
+  - Benchmark findings: benchmark.md
   - API reference: reference/api.md
 
 extra_css:
