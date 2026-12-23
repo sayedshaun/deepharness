@@ -54,7 +54,10 @@ matched the call and result just before it. A check has to count repeats over th
 neighbours.
 
 The cause is not isolated. The guide's short prompt, the quantized model and having thinking off
-may each contribute.
+may each contribute. So may context pruning: above 100,000 tokens the runner's `ContextPolicy` drops
+the oldest turns from what the model sees, which can hide its earlier attempts. The `regex-log`
+calls averaged about 48,000 input tokens, so a steadily growing transcript would end near that
+limit. Whether the run reached it was not checked.
 
 ### 2. The guide's coding agent stops after 10 steps
 
@@ -68,15 +71,19 @@ DeepHarness runs here took more than 10 steps. With the default they would have 
 This llama.cpp server runs with thinking off, and its chat template rejects a request that sets
 `reasoning_effort`. It answers 500 with a clear message: `Conflicting thinking settings:
 enable_thinking=false with reasoning_effort=high`. DeepHarness retries the 500 for about 7 seconds,
-then raises a `ProviderError` whose message has the status and URL but not that text, which is left
-only in `exc.__cause__.response`.
+then raises a `ProviderError` whose message has the status and URL but not that text.
+
+An agent run cannot recover it either. Agents stream their requests, and the error is raised before
+the response body is read, so `exc.__cause__.response.text` raises `httpx.ResponseNotRead`. Only a
+direct `generate()` or `agenerate()` call keeps the text there.
 
 ## What to do next
 
 1. Decide how the library should expose repetition. By the scope in `AGENTS.md`, the text shown to
    the model belongs to the application, so this is likely a small hook rather than a canned message.
 2. Set a `Budget` in the coding-agent guide and explain `"step_budget"` there.
-3. Include the server's error text in `ProviderError`.
+3. Include the server's error text in `ProviderError`, which for a streamed request means reading the
+   body before raising.
 4. Rerun `regex-log` and `log-summary-date-ranges` five times each, with and without a repetition
    check, before crediting it with any improvement.
 5. Then compare harnesses on about 20 tasks with three attempts each.
@@ -212,9 +219,15 @@ class DeepHarness(BaseInstalledAgent):
         log = self.logs_dir / "events.jsonl"
         if not log.exists():
             return
-        # A run killed at its time limit can leave the last line half-written.
-        lines = [line for line in log.read_text().splitlines() if line.endswith("}")]
-        usage = [row["usage"] for row in map(json.loads, lines) if row.get("usage")]
+        usage = []
+        for line in log.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                # A run killed at its time limit can leave the last line half-written.
+                break
+            if row.get("usage"):
+                usage.append(row["usage"])
         context.n_input_tokens = sum(u["prompt_tokens"] for u in usage)
         context.n_output_tokens = sum(u["completion_tokens"] for u in usage)
 ```
