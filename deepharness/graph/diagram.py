@@ -12,7 +12,7 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Sequence
 
-from .builder import Condition, NodeSpec
+from .builder import Condition, NodeSpec, condition_name
 
 _UP, _DOWN, _LEFT, _RIGHT = 1, 2, 4, 8
 
@@ -160,8 +160,8 @@ def _when(condition: Condition | None) -> str:
     """Name the condition when it has one; a lambda only warrants a marker."""
     if condition is None:
         return ""
-    name = getattr(condition, "__name__", "")
-    return f" when {name}" if name and name != "<lambda>" else " (conditional)"
+    name = condition_name(condition)
+    return f" when {name}" if name else " (conditional)"
 
 
 def _positions(layers):

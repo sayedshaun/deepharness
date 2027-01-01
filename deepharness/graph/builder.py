@@ -19,6 +19,12 @@ Edge = tuple[str, Condition | None, bool]
 """(target, condition, loop) - loop marks a back-edge, see Graph.connect."""
 
 
+def condition_name(condition: Condition) -> str:
+    """What to call a condition in a drawing: "" for a lambda, which has no name."""
+    name = getattr(condition, "__name__", "")
+    return "" if name == "<lambda>" else name
+
+
 @dataclass(slots=True)
 class NodeSpec:
     """A registered graph node: a plain function that transforms the state."""
