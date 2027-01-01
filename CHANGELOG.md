@@ -5,6 +5,11 @@ breaking change raises the minor version.
 
 ## Unreleased
 
+### Added
+
+- `Executor.mermaid()` returns the graph as a Mermaid flowchart, which GitHub and many docs
+  tools draw as a picture. It suits graphs too large for the text drawing of `diagram()`.
+
 ### Changed
 
 - `Executor.diagram()` names every conditional edge in its legend (`▽ review → publish when
