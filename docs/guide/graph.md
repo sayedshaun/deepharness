@@ -64,6 +64,9 @@ incoming edge is active once its predecessors are done, and an edge from a skipp
 active — so a skip carries on to everything only that branch leads to. A node that another,
 active edge also reaches still runs, so branches can rejoin.
 
+A condition must be a plain function; `connect()` refuses an `async def` one. Do any awaiting in a
+node, store the result on the state, and have the condition read it.
+
 ## Parallel execution and state merging
 
 Each wave runs its ready nodes concurrently, then merges results back field by field:
