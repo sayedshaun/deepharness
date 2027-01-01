@@ -56,4 +56,12 @@ you need.
 
     [:octicons-arrow-right-24: Read](research.md)
 
+-   :material-swap-horizontal:{ .lg .middle } **Coming from LangGraph**
+
+    ---
+
+    Each LangGraph pattern next to the same program in DeepHarness.
+
+    [:octicons-arrow-right-24: Read](langgraph.md)
+
 </div>
