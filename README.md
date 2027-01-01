@@ -9,7 +9,7 @@ LLM providers behind one interface.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/) [![CI](https://github.com/sayedshaun/deepharness/actions/workflows/test.yml/badge.svg)](https://github.com/sayedshaun/deepharness/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/deepharness?logo=pypi&logoColor=white&color=3775A9)](https://pypi.org/project/deepharness/) [![Dependencies: httpx only](https://img.shields.io/badge/dependencies-httpx%20only-6E63F5)](https://github.com/sayedshaun/deepharness/blob/main/pyproject.toml) [![Async native](https://img.shields.io/badge/async-native-0EA5E9)](#quickstart) [![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://github.com/astral-sh/ruff) [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E)](LICENSE) [![Read the docs](https://img.shields.io/badge/docs-read%20the%20docs-3776AB?logo=materialformkdocs&logoColor=white)](https://sayedshaun.github.io/deepharness/)
 
-[Install](#install) · [Quickstart](#quickstart) · [Harness](#working-in-a-directory) · [Graphs](#graphs) · [Providers](#providers) · [Docs](https://sayedshaun.github.io/deepharness/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [Quickstart](#quickstart) · [Approvals](#asking-before-a-tool-runs) · [Graphs](#graphs) · [Providers](#providers) · [Docs](https://sayedshaun.github.io/deepharness/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -70,141 +70,51 @@ result = agent.run("Weather in Oslo?")
 print(result.output)
 ```
 
-Every entry point comes in both flavours — `run()` / `arun()` and `stream()` / `astream()` —
-so the same agent drops into a script or an event loop unchanged. The snippets below that
-`await` belong inside an `async def` run with `asyncio.run(...)`:
+In async code, call `await agent.arun(...)` instead. To print the reply as it arrives, loop
+over `agent.stream(...)`.
+
+## Asking before a tool runs
+
+Mark a tool `requires_approval=True` and the run pauses before calling it:
 
 ```python
-result = await agent.arun("Weather in Oslo?")
-```
-
-### Agents as tools
-
-An `Agent` can itself be handed to another agent as a tool via `as_tool()`, so one agent can
-delegate a task to another:
-
-```python
-researcher = Agent(OpenAI(model="gpt-4o-mini"), name="researcher")
-
-editor = Agent(
-    OpenAI(model="gpt-4o-mini"),
-    name="editor",
-    tools=[researcher.as_tool(description="Look up facts on a topic.")],
-)
-
-state = await editor.arun("What is the capital of Norway?")
-```
-
-`as_tool()` returns an async tool, so drive the outer agent with `arun()`.
-
-## Working in a directory
-
-deepharness ships no file or shell tools: what they are called and what they return is part of
-your agent. It ships the boundaries they need instead: `Workspace` confines paths, and a
-`Sandbox` contains commands:
-
-```python
-import subprocess
-
 from deepharness import Agent, OpenAI, tool
-from deepharness.sandbox import Bubblewrap
-from deepharness.tools import Permissions, Rule, Workspace
-
-workspace = Workspace(".")
 
 
-@tool
-def read_file(path: str) -> str:
-    """Read a UTF-8 text file. Paths are relative to the repository root."""
-    return workspace.resolve(path).read_text(encoding="utf-8")
+@tool(requires_approval=True)
+def send_email(to: str, body: str) -> str:
+    """Send an email."""
+    return f"sent to {to}"
 
 
-box = Bubblewrap(workspace)  # configuration only; nothing runs yet
+agent = Agent(OpenAI(model="gpt-4o-mini"), tools=[send_email])
 
+state = agent.run("Email sam@example.com that the build is green")
+if state.stop_reason == "paused":
+    print("The agent wants to call:", state.paused[0].name)
+    state = agent.run(state.approve())  # or state.reject()
 
-@tool
-def run_command(command: str) -> str:
-    """Run a shell command in the repository and return its output."""
-    try:
-        result = box.run(command, timeout=60)
-    except subprocess.TimeoutExpired:
-        return "Timed out."
-    return result.stdout + result.stderr + f"\n[exit {result.returncode}]"
-
-
-agent = Agent(
-    OpenAI(model="gpt-4o-mini"),
-    tools=[read_file, run_command],
-    permissions=Permissions(deny=[Rule("run_command", {"command": "*git push*"})]),
-)
-
-async with box:  # the sandbox exists for exactly this run
-    state = await agent.arun("Why does the test suite fail?")
+print(state.output)
 ```
 
-A complete set of [example tools](https://sayedshaun.github.io/deepharness/guide/example-tools/)
-to copy, and a walkthrough covering approvals, context, sessions, and a sixty-line script that
-runs, are in [Building a coding agent](https://sayedshaun.github.io/deepharness/guide/coding-agent/).
+A paused run can be saved with `state.to_dict()` and resumed later in another process.
 
-Every path is resolved inside the workspace root, commands in a sandbox can write only to the
-workspace and see no home directory, no network and none of your environment variables, `deny` beats `allow` beats `ask`, and a run
-that needs a human stops with `stop_reason == "paused"` — resumable later, in another process,
-because `state.to_dict()`/`AgentState.from_dict()` round-trip the whole state, pending approval
-included.
+## More examples
 
-The rest of what a long run needs:
-
-- **Watch it work.** `astream_events()` emits `StepStarted`, `ToolStarted`, `ToolFinished` and
-  `ThinkingDelta` alongside the text, so a tool call is visible rather than dead air.
-- **Stay inside the window.** `ContextPolicy` truncates each tool result and prunes the view
-  the model is sent, while `state.messages` keeps everything.
-- **Wrap the model, not the loop.** [`Caching`, `RateLimited`, `Retrying` and
-  `Fallback`](#wrapping-a-provider) are themselves `LLM`s, so they work on the sync path, the
-  async path and streaming alike.
-- **More than text.** `Message.human([Text("what changed?"), Image.from_path("ui.png")])`
-  sends images and PDFs; a thinking model's reasoning arrives as `ThinkingDelta` and is
-  replayed where the vendor requires it.
-- **Tools from elsewhere.** An [MCP](https://modelcontextprotocol.io) server's tools join the
-  same toolbox via `MCPServer.stdio(...)` or `MCPServer.http(...)`.
-
-### Wrapping a provider
-
-Caching, rate limiting, retrying and falling back are all "do something around a model call,
-then delegate" — so each one is just another `LLM`. They compose at the call site, where the
-order is visible:
-
-```python
-from deepharness import Agent, Anthropic, OpenAI
-from deepharness.providers import Caching, Fallback, RateLimited
-
-llm = Caching(
-    RateLimited(Fallback(OpenAI("gpt-4o-mini"), Anthropic("claude-sonnet-4-5")), rps=2)
-)
-
-agent = Agent(llm, tools=[read_file])
-```
-
-| Wrapper | What it does |
-| --- | --- |
-| `Fallback(primary, *others)` | Moves to the next provider when one raises `ProviderError`. A stream that fails *before* its first event falls back; one that fails partway does not, since those deltas already reached you. |
-| `Caching(llm, maxsize=256, ttl=None)` | Serves a repeated request from an LRU. Put it in front of a deterministic setup only. |
-| `RateLimited(llm, rps=…, burst=…)` | Token bucket. Each caller reserves a slot and waits its own turn, so simultaneous requests leave in order at the configured rate. |
-| `Retrying(llm, attempts=2)` | Asks again when a turn comes back with no text *and* no tool call — the transport already retries 429s and 5xx. |
-
-Because these are `LLM` implementations rather than a middleware stack, one wrapper covers
-`run()`, `arun()` and streaming at once — and `Fallback(on=(ProviderError,))` deliberately does
-not catch bare `Exception`, so a bug in your own code never reads as a flaky vendor.
+The [examples page](https://sayedshaun.github.io/deepharness/examples/) has a short, complete
+program for each feature: streaming, permissions per call, keeping file access inside one
+folder, falling back to another provider, images, one agent calling another, and MCP servers.
 
 ## Graphs
 
-For fixed, known-shape workflows — run these steps, some in parallel, then merge — wire plain
-functions (or agents) into a `Graph` instead:
+For a workflow whose steps you know ahead of time, wire plain functions into a `Graph`. Nodes
+that share a start run at the same time:
 
 ```python
 import asyncio
 from dataclasses import dataclass
 
-from deepharness import Agent, Graph, OpenAI
+from deepharness import Graph
 
 
 @dataclass
@@ -216,65 +126,39 @@ class State:
 
 graph = Graph(State)
 
-analyst = Agent(
-    OpenAI(model="gpt-4o-mini"),
-    system="Summarise the quarter in one sentence for an exec audience.",
-)
-
 
 @graph.add(start=True)
-async def fetch_sales(state: State) -> State:
-    await asyncio.sleep(0.5)
-    state.sales = "Sales up 12% QoQ."
+def fetch_sales(state: State) -> State:
+    state.sales = "Sales up 12%."
     return state
 
 
 @graph.add(start=True)
-async def fetch_churn(state: State) -> State:
-    await asyncio.sleep(0.3)
+def fetch_churn(state: State) -> State:
     state.churn = "Churn down to 4%."
     return state
 
 
 @graph.add(end=True)
-async def summarize(state: State) -> State:
-    result = await analyst.arun(f"{state.sales} {state.churn}")
-    state.summary = result.output
+def summarize(state: State) -> State:
+    state.summary = f"{state.sales} {state.churn}"
     return state
 
 
 graph.connect(fetch_sales, summarize)
 graph.connect(fetch_churn, summarize)
 
-executor = graph.build()
-result = asyncio.run(executor.run())
-
-print(result.summary)
+result = asyncio.run(graph.build().run())
+print(result.summary)  # Sales up 12%. Churn down to 4%.
 ```
 
-`fetch_sales` and `fetch_churn` both run in the first wave, concurrently. `summarize` waits
-for both before running, then hands the merged state to an `Agent` — a node is just a
-function, so an LLM call inside one needs no special wiring.
-
-`executor.diagram()` draws the wiring, with nodes that run in the same wave side by side:
-
-```text
-╭═════════════╮   ╭═════════════╮
-│ fetch_sales │   │ fetch_churn │
-╰═════════════╯   ╰═════════════╯
-       ╰────────╮        │
-                ├────────╯
-                ▼
-          ╭═══════════╮
-          │ summarize │
-          ╰═══════════╯
-```
+`fetch_sales` and `fetch_churn` run concurrently; `summarize` waits for both. A node is just a
+function, so calling an `Agent` inside one needs no special wiring.
 
 ### Agent or Graph?
 
-Reach for `as_tool()` when an LLM should decide at runtime whether and which sub-agent to
-call. Reach for `Graph` when the workflow's shape — which steps, which run in parallel, in
-what order — is known ahead of time.
+Use an agent's `as_tool()` when the model should decide at run time which sub-agent to call. Use
+a `Graph` when you know the steps, and which of them run in parallel, ahead of time.
 
 ## Providers
 
@@ -289,16 +173,15 @@ variable:
 
 OpenAI-compatible gateways each read their own key — `GROQ_API_KEY`, `TOGETHER_API_KEY`,
 `DEEPSEEK_API_KEY`, and so on — and local runtimes (`Ollama`, `LMStudio`, `VLLM`, `LlamaCpp`)
-need no key
-at all. Swapping vendors means swapping the constructor; nothing else changes:
+need no key at all. Swapping vendors means swapping the constructor; nothing else changes:
 
 ```python
-from deepharness import Anthropic, Gemini, Groq, Ollama
+from deepharness import Agent, Anthropic
 
-Anthropic(model="claude-sonnet-4-5")
-Gemini(model="gemini-2.5-flash")
-Groq(model="llama-3.3-70b-versatile")
-Ollama(model="llama3.2")  # no key needed
+agent = Agent(Anthropic(model="claude-sonnet-4-5"))  # reads ANTHROPIC_API_KEY
+
+state = agent.run("Say hello.")
+print(state.output)
 ```
 
 ## Contributing
