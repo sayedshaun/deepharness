@@ -3,6 +3,20 @@
 Notable changes, newest first. This project is pre-1.0: while the major version is `0`, a
 breaking change raises the minor version.
 
+## Unreleased
+
+### Changed
+
+- `Executor.diagram()` names every conditional edge in its legend (`▽ review → publish when
+  good`) instead of only saying that `▽` means conditional.
+
+### Fixed
+
+- `Graph.connect()` raises `ConfigurationError` for an `async` condition. Its coroutine was
+  never awaited and counted as true, so the edge was always taken.
+- `Executor.diagram()` spells out edges whose lines merge in the drawing, such as two that
+  cross, where the picture alone suggested links that do not exist.
+
 ## 0.5.1 — 2026-12-09
 
 The release that lets an agent remember a user across conversations: a store for lasting facts,

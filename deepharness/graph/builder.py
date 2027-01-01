@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -75,7 +76,18 @@ class Graph:
         loop=True marks this as a back-edge: when it is taken, every node
         between target and source re-runs, so the pair forms an iteration.
         Cycles must be declared this way - an undeclared one fails build().
+
+        A condition must be a plain function: calling an async one returns a
+        coroutine, which is always truthy, so the edge would always be taken.
         """
+        if inspect.iscoroutinefunction(condition) or inspect.iscoroutinefunction(
+            type(condition).__call__
+        ):
+            raise ConfigurationError(
+                f"The condition on {self._name_of(source)} -> "
+                f"{self._name_of(target)} is async; conditions must be plain "
+                f"functions. Await in a node and store the result on the state"
+            )
         self.edges[self._name_of(source)].append(
             (self._name_of(target), condition, loop)
         )

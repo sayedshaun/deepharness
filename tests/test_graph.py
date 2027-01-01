@@ -216,3 +216,23 @@ def test_builder_errors_are_deepharness_errors():
 
     with pytest.raises(DeepHarnessError):
         graph.connect("nope", "nowhere")
+
+
+class _AsyncCallable:
+    async def __call__(self, state: State) -> bool:
+        return False
+
+
+async def _async_condition(state: State) -> bool:
+    return False
+
+
+@pytest.mark.parametrize("condition", [_async_condition, _AsyncCallable()])
+@pytest.mark.parametrize("loop", [False, True])
+def test_an_async_condition_is_rejected(condition, loop):
+    """Its coroutine is always truthy, so the edge would always be taken."""
+    graph = Graph(State)
+    graph.add(start=True, name="a")(lambda s: s)
+    graph.add(name="b")(lambda s: s)
+    with pytest.raises(ConfigurationError, match="a -> b is async"):
+        graph.connect("a", "b", condition=condition, loop=loop)

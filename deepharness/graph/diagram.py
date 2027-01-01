@@ -2,8 +2,9 @@
 
 Nodes are placed in layers by longest path from a start node, so a layer is
 exactly the set of nodes the executor can run in one wave. Edges are drawn onto
-a character grid: each edge gets its own horizontal track, so crossings render
-as crossings instead of silently merging into one misleading line.
+a character grid, each on its own horizontal track. Lines can still meet in a
+column they share; where that leaves it unclear which node leads where, the
+edges are spelled out below the drawing.
 """
 
 from __future__ import annotations
@@ -65,6 +66,14 @@ class _Canvas:
             bits = (_RIGHT if col < hi else 0) | (_LEFT if col > lo else 0)
             self.stroke(row, col, bits)
 
+    def meets(self, other: _Canvas) -> bool:
+        """True if the two drawings join somewhere, rather than simply cross."""
+        crossing = {_LEFT | _RIGHT, _UP | _DOWN}
+        return any(
+            {self._strokes[cell], other._strokes[cell]} != crossing
+            for cell in self._strokes.keys() & other._strokes.keys()
+        )
+
     def render(self) -> str:
         cells = {
             **{k: _GLYPHS.get(v, "·") for k, v in self._strokes.items()},
@@ -115,12 +124,14 @@ def _expand(nodes, forward, level):
     """Split edges that span several layers over pass-through columns.
 
     Without this a long edge would jump the layers in between, crossing whatever
-    happens to be drawn there with no line to show for it.
+    happens to be drawn there with no line to show for it. `origin` maps each
+    resulting piece back to the edge it came from.
     """
     layers: list[list[tuple[str, str]]] = [[] for _ in range(max(level.values()) + 1)]
     for name in nodes:
         layers[level[name]].append(("node", name))
     edges: list[_Edge] = []
+    origin: dict[tuple[str, str], tuple[str, str]] = {}
     for source, targets in forward.items():
         for target, condition in targets:
             previous = source
@@ -129,9 +140,11 @@ def _expand(nodes, forward, level):
                 layers[level[source] + step].append(("dummy", dummy))
                 level[dummy] = level[source] + step
                 edges.append((previous, dummy, condition if step == 1 else None))
+                origin[(previous, dummy)] = (source, target)
                 previous = dummy
             edges.append((previous, target, condition if previous == source else None))
-    return layers, edges
+            origin[(previous, target)] = (source, target)
+    return layers, edges, origin
 
 
 def _display_width(text: str) -> int:
@@ -191,6 +204,39 @@ def _draw_boxes(canvas, layers, nodes, centre, tops):
             canvas.text(top + 2, left, "╰" + rule * (size - 2) + "╯")
 
 
+def _draw_edge(canvas, edge: _Edge, centre, bottom: int, track: int, top: int) -> None:
+    """Draw one edge from the box ending at `bottom` to the one starting at `top`."""
+    source, target, _ = edge
+    # Anchor to the box above: an edge on the first track has a zero-length
+    # vertical and would otherwise float free of it.
+    canvas.stroke(bottom + 1, centre[source], _UP)
+    canvas.vertical(centre[source], bottom + 1, track)
+    canvas.horizontal(track, centre[source], centre[target])
+    canvas.vertical(centre[target], track, top - 1)
+
+
+def _unclear(drawn: list[tuple[_Edge, _Canvas]]) -> list[_Edge]:
+    """Edges in one gap whose lines meet and suggest a link that does not exist.
+
+    Lines that meet read as "each of these sources leads to each of these
+    targets". That is right for a fan-in or fan-out, and wrong for any group
+    missing one of those pairs.
+    """
+    groups: list[list[tuple[_Edge, _Canvas]]] = []
+    for item in drawn:
+        touching = [g for g in groups if any(item[1].meets(c) for _, c in g)]
+        groups = [g for g in groups if g not in touching]
+        groups.append([item, *(other for g in touching for other in g)])
+
+    unclear: list[_Edge] = []
+    for group in groups:
+        pairs = {(source, target) for (source, target, _), _ in group}
+        sources, targets = {s for s, _ in pairs}, {t for _, t in pairs}
+        if len(pairs) < len(sources) * len(targets):
+            unclear.extend(edge for edge, _ in group)
+    return unclear
+
+
 def to_text(
     nodes: dict[str, NodeSpec],
     predecessors: dict[str, list[tuple[str, Condition | None]]],
@@ -202,11 +248,10 @@ def to_text(
 
     forward = _forward(predecessors)
     level = _layers(nodes, forward)
-    layers, edges = _expand(nodes, forward, level)
+    layers, edges, origin = _expand(nodes, forward, level)
     centre = _positions(layers)
 
-    # Every edge in a gap gets its own track, so two edges crossing render as a
-    # crossing rather than collapsing into one line that implies a link.
+    # Every edge in a gap gets its own track, so no two share a horizontal run.
     tracks: dict[int, list[_Edge]] = {}
     for edge in edges:
         tracks.setdefault(level[edge[0]], []).append(edge)
@@ -221,18 +266,20 @@ def to_text(
     canvas = _Canvas()
     _draw_boxes(canvas, layers, nodes, centre, tops)
 
+    unclear: set[tuple[str, str]] = set()
     for index, gap in tracks.items():
+        drawn: list[tuple[_Edge, _Canvas]] = []
         bottom = tops[next(n for _, n in layers[index])] + 2
-        for offset, (source, target, condition) in enumerate(gap):
+        for offset, edge in enumerate(gap):
+            _, target, condition = edge
             track = bottom + 1 + offset
-            # Anchor to the box above: an edge on the first track has a
-            # zero-length vertical and would otherwise float free of it.
-            canvas.stroke(bottom + 1, centre[source], _UP)
-            canvas.vertical(centre[source], bottom + 1, track)
-            canvas.horizontal(track, centre[source], centre[target])
-            canvas.vertical(centre[target], track, tops[target] - 1)
+            alone = _Canvas()
+            for surface in (canvas, alone):
+                _draw_edge(surface, edge, centre, bottom, track, tops[target])
+            drawn.append((edge, alone))
             if not target.startswith("\x00"):
                 canvas.text(tops[target] - 1, centre[target], "▽" if condition else "▼")
+        unclear |= {origin[(source, target)] for source, target, _ in _unclear(drawn)}
 
     # A loop edge runs against the layer order, so it is routed up a margin
     # column on the right rather than back through the middle of the drawing.
@@ -266,7 +313,11 @@ def to_text(
         canvas.horizontal(target_row, _extent(target, centre)[1] + 2, margin)
         notes.append(note)
 
-    if any(condition for _, _, condition in edges):
-        notes.append("  ▽ conditional edge")
+    for source, targets in forward.items():
+        for target, condition in targets:
+            if condition:
+                notes.append(f"  ▽ {source} → {target}{_when(condition)}")
+            elif (source, target) in unclear:
+                notes.append(f"  ▼ {source} → {target}")
     body = canvas.render()
     return f"{body}\n\n" + "\n".join(notes) if notes else body

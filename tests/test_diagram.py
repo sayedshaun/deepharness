@@ -83,7 +83,59 @@ def test_start_and_end_nodes_get_a_distinct_rule():
 def test_conditional_edge_uses_a_hollow_arrow_and_is_explained():
     out = looping().build().diagram()
     assert "▽" in out
-    assert "conditional edge" in out
+    assert "▽ agent → tools (conditional)" in out
+
+
+def test_each_conditional_edge_is_named_in_the_legend():
+    graph = Graph(State)
+    graph.add(start=True, name="review")(_node)
+    graph.add(name="revise")(_node)
+    graph.add(name="publish")(_node)
+    graph.connect("review", "revise", condition=needs_rework)
+    graph.connect("review", "publish", condition=lambda s: s.rounds >= 3)
+    out = graph.build().diagram()
+    assert "▽ review → revise when needs_rework" in out
+    assert "▽ review → publish (conditional)" in out
+
+
+def two_by_two(*edges: tuple[str, str]) -> Graph:
+    graph = Graph(State)
+    for name in ("a", "b"):
+        graph.add(start=True, name=name)(_node)
+    for name in ("c", "d"):
+        graph.add(name=name)(_node)
+    for source, target in edges:
+        graph.connect(source, target)
+    return graph
+
+
+def test_edges_whose_lines_merge_are_spelled_out():
+    out = two_by_two(("a", "d"), ("b", "c")).build().diagram()
+    assert "▼ a → d" in out
+    assert "▼ b → c" in out
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [("a", "c"), ("b", "d")],
+        [("a", "c"), ("a", "d"), ("b", "c"), ("b", "d")],
+    ],
+    ids=["separate", "all-to-all"],
+)
+def test_edges_that_read_correctly_are_not_spelled_out(edges):
+    assert "→" not in two_by_two(*edges).build().diagram()
+
+
+def test_a_long_edge_is_spelled_out_by_its_real_ends():
+    """It is drawn in pieces; the legend must name the nodes, not the pieces."""
+    graph = two_by_two(("a", "c"), ("c", "d"), ("a", "d"))
+    graph.add(name="e")(_node)
+    graph.connect("b", "e")
+    graph.connect("c", "e")
+    out = graph.build().diagram()
+    assert "▼ a → d" in out
+    assert "\x00" not in out
 
 
 def test_unconditional_edge_uses_a_solid_arrow():
