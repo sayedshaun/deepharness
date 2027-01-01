@@ -116,3 +116,4 @@ print(result.summary)
 - [Tools](guide/tools.md): writing tools, permissions, workspaces, MCP servers
 - [Graphs](guide/graph.md): routing, loops, merging parallel branches
 - [Providers](guide/providers.md): Anthropic, Gemini, local models, fallbacks
+- [Coming from LangGraph](guide/langgraph.md): the same programs in both libraries
