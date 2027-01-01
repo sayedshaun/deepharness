@@ -171,7 +171,7 @@ print(graph.build().diagram())
         ╰═════════╯
 
   ↺ critique → draft when needs_work
-  ▽ conditional edge
+  ▽ critique → publish (conditional)
 ```
 
 A double rule (`═`) marks a `start` or `end` node, `▼` an unconditional edge and `▽` a
