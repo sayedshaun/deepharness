@@ -6,19 +6,36 @@
 pip install deepharness
 ```
 
-Or from a clone, for local development:
-
-```bash
-git clone https://github.com/sayedshaun/deepharness.git
-cd deepharness
-pip install -e .
-```
-
 Requires Python 3.11+. The only runtime dependency is `httpx`.
 
-## Quickstart
+## Your first agent
 
-Two lookups run at the same time, then a third node joins their results:
+Write a function, mark it `@tool`, and hand it to an `Agent`:
+
+```python
+from deepharness import Agent, OpenAI, tool
+
+
+@tool
+def get_weather(city: str) -> str:
+    """Look up the current weather for a city."""
+    return f"It is 22°C and sunny in {city}."
+
+
+agent = Agent(OpenAI("gpt-4o-mini"), tools=[get_weather])  # reads OPENAI_API_KEY
+
+result = agent.run("Weather in Oslo?")
+print(result.output)
+```
+
+The type hints and docstring become the tool's schema, so there is nothing else to declare. In
+async code, call `await agent.arun(...)` instead. To print the reply as it arrives, loop over
+`agent.stream(...)`.
+
+## Your first graph
+
+When you know the steps ahead of time, wire plain functions into a `Graph`. Nodes marked
+`start=True` run at the same time, and a node with two incoming edges waits for both:
 
 ```python
 import asyncio
@@ -38,15 +55,13 @@ graph = Graph(State)
 
 
 @graph.add(start=True)
-async def fetch_sales(state: State) -> State:
-    await asyncio.sleep(0.5)  # a slow API call, an agent, whatever
-    state.sales = "Sales up 12% QoQ."
+def fetch_sales(state: State) -> State:
+    state.sales = "Sales up 12%."
     return state
 
 
 @graph.add(start=True)
-async def fetch_churn(state: State) -> State:
-    await asyncio.sleep(0.3)
+def fetch_churn(state: State) -> State:
     state.churn = "Churn down to 4%."
     return state
 
@@ -60,46 +75,45 @@ def summarize(state: State) -> State:
 graph.connect(fetch_sales, summarize)
 graph.connect(fetch_churn, summarize)
 
-executor = graph.build()
-result = asyncio.run(executor.run())
-
-print(result.summary)  # Sales up 12% QoQ. Churn down to 4%.
+result = asyncio.run(graph.build().run())
+print(result.summary)  # Sales up 12%. Churn down to 4%.
 ```
 
-Both `fetch_*` nodes are marked `start=True`, so they fire concurrently. `summarize` has two
-incoming edges, so it waits for **both** before running — a join, expressed by wiring alone.
-
-## Adding an agent
-
-Drop an [`Agent`](guide/agents.md) inside any node and the graph handles sequencing around it.
-Use this `summarize` in place of the one above, and a model writes the summary once both
-lookups are in:
+A node is just a function, so it can call an agent:
 
 ```python
-from deepharness import Agent, OpenAI
+import asyncio
+from dataclasses import dataclass
 
-writer = Agent(OpenAI("gpt-4o-mini"), name="writer", system="You are concise.")
+from deepharness import Agent, Graph, OpenAI
 
 
-@graph.add(end=True)
+@dataclass
+class State:
+    notes: str = "Sales up 12%. Churn down to 4%."
+    summary: str = ""
+
+
+writer = Agent(OpenAI("gpt-4o-mini"), system="Reply in one sentence.")
+graph = Graph(State)
+
+
+@graph.add(start=True, end=True)
 async def summarize(state: State) -> State:
-    out = await writer.arun(f"Summarize: {state.sales} {state.churn}")
-    state.summary = out.output
+    result = await writer.arun(f"Summarize: {state.notes}")
+    state.summary = result.output
     return state
+
+
+result = asyncio.run(graph.build().run())
+print(result.summary)
 ```
 
 ## Next steps
 
-- [Graphs](guide/graph.md) — state, nodes, edges, conditional routing, parallel merging
-- [Agents](guide/agents.md) — the think/act loop, progress events,
-  [context management](guide/agents.md#context-management), budgets, and
-  [resumable sessions](guide/agents.md#session-persistence)
-- [Tools](guide/tools.md) — writing a tool, [workspaces](guide/tools.md#workspace-confining-paths),
-  [sandboxes](guide/tools.md#sandboxes-bounding-what-a-command-can-reach),
-  [example tools](guide/example-tools.md) to copy,
-  [permissions](guide/tools.md#permissions-deciding-per-call), and
-  [MCP servers](guide/tools.md#tools-from-an-mcp-server)
-- [Providers](guide/providers.md) — Anthropic, OpenAI, Gemini, OpenAI-compatible gateways,
-  plus [images](guide/providers.md#content-blocks), [reasoning](guide/providers.md#reasoning)
-  and [wrappers](guide/providers.md#wrapping-a-provider) for caching, rate limiting and
-  fallback
+- [Examples](examples.md): a short, complete program for each feature
+- [Agents](guide/agents.md): streaming, budgets, approvals, saving a run
+- [Tools](guide/tools.md): writing tools, permissions, workspaces, MCP servers
+- [Graphs](guide/graph.md): routing, loops, merging parallel branches
+- [Providers](guide/providers.md): Anthropic, Gemini, local models, fallbacks
+- [Coming from LangGraph](guide/langgraph.md): the same programs in both libraries

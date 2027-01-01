@@ -80,6 +80,7 @@ nav:
       - Observability: guide/observability.md
       - Deep research: guide/research.md
       - Threat model: guide/threat-model.md
+      - Coming from LangGraph: guide/langgraph.md
   - Examples: examples.md
   - API reference: reference/api.md
 
