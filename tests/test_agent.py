@@ -13,7 +13,7 @@ from deepharness.agent import (
     Toolbox,
     tool,
 )
-from deepharness.errors import ConfigurationError, HumanInputRequired
+from deepharness.errors import AgentStopped, ConfigurationError, HumanInputRequired
 from deepharness.providers.base import LLM, CompletionResponse, TokenUsage, ToolCall
 
 
@@ -758,3 +758,85 @@ def test_cache_counts_accumulate_across_calls():
 
 def test_usage_without_cache_counts_still_compares_equal():
     assert TokenUsage(3, 4, 7) == TokenUsage(3, 4, 7, 0, 0)
+
+
+@tool(requires_approval=True)
+def pay(invoice: str) -> str:
+    """Pay an invoice."""
+    return "paid"
+
+
+def _asks_for(name: str, **arguments) -> CompletionResponse:
+    return CompletionResponse(
+        content="", tool_calls=[ToolCall(name=name, arguments=arguments, id="1")]
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "told"),
+    [
+        (_asks_for("pay", invoice="42"), "paused; waiting for approval to call pay"),
+        (_asks_for("confirm", question="Which one?"), "confirm asks: Which one?"),
+        (
+            CompletionResponse(content="The total is", finish_reason="length"),
+            "truncated; partial output: The total is",
+        ),
+    ],
+    ids=["needs-approval", "asks-a-question", "cut-off"],
+)
+async def test_the_caller_is_told_why_a_sub_agent_did_not_answer(response, told):
+    worker = Agent(ScriptedProvider([response]), name="worker", tools=[pay, confirm])
+    lead = Agent(
+        ScriptedProvider(
+            [_asks_for("worker", input="go"), CompletionResponse(content="done")]
+        ),
+        tools=[worker.as_tool()],
+    )
+
+    state = await lead.arun("go")
+
+    assert state.output == "done"
+    [result] = [m["content"] for m in state.messages if m["role"] == "tool"]
+    assert result.startswith("Error: AgentStopped(")
+    assert told in result
+
+
+async def test_a_stopped_sub_agent_carries_its_state():
+    worker = Agent(
+        ScriptedProvider([_asks_for("confirm", question="?")]),
+        name="worker",
+        tools=[confirm],
+        budget=Budget(steps=1),
+    )
+
+    with pytest.raises(AgentStopped) as excinfo:
+        await Toolbox([worker.as_tool()]).call("worker", {"input": "go"})
+
+    assert excinfo.value.agent_name == "worker"
+    assert excinfo.value.state.paused[0].question == "?"
+
+
+async def test_sub_agents_called_in_one_turn_run_at_the_same_time():
+    both_started = asyncio.Barrier(2)
+
+    class Worker(ScriptedProvider):
+        async def agenerate(self, messages, *, tools=None):
+            await asyncio.wait_for(both_started.wait(), timeout=5)
+            return CompletionResponse(content="report")
+
+    workers = [Agent(Worker([]), name=name).as_tool() for name in ("a", "b")]
+    calls = [ToolCall(name=n, arguments={"input": "go"}, id=n) for n in ("a", "b")]
+    lead = Agent(
+        ScriptedProvider(
+            [
+                CompletionResponse(content="", tool_calls=calls),
+                CompletionResponse(content="done"),
+            ]
+        ),
+        tools=workers,
+    )
+
+    state = await lead.arun("go")
+
+    results = [m["content"] for m in state.messages if m["role"] == "tool"]
+    assert results == ["report", "report"]

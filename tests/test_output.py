@@ -131,7 +131,15 @@ def test_nested_dataclasses_are_built_recursively():
     line = coerce(Line, {"start": {"x": 1, "y": 2}, "end": {"x": 3, "y": 4}})
 
     assert line == Line(start=Point(1, 2), end=Point(3, 4))
-    assert "$ref" not in str(final_tool_schema(Line))
+    point = {
+        "type": "object",
+        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+        "required": ["x", "y"],
+    }
+    assert final_tool_schema(Line)["parameters"]["properties"] == {
+        "start": point,
+        "end": point,
+    }
 
 
 def test_lists_coerce_their_items():

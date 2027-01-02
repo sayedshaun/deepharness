@@ -1,10 +1,12 @@
 import enum
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import pytest
 
 from deepharness.agent import Toolbox, tool
 from deepharness.errors import ConfigurationError
+from deepharness.tools import json_type
 
 
 def test_bare_decorator_builds_spec_from_signature_and_docstring():
@@ -210,6 +212,55 @@ def test_undescribable_parameters_stay_unconstrained():
     props = fn._tool_spec.parameters["properties"]
 
     assert props["a"] == {} and props["b"] == {} and props["c"] == {}
+
+
+@dataclass
+class Task:
+    role: str
+    priority: int = 1
+
+
+@dataclass
+class Tree:
+    name: str
+    children: list["Tree"]
+
+
+def test_dataclass_parameters_describe_their_fields():
+    @tool
+    def fn(task: Task, queue: list[Task], backup: Task | None = None) -> str:
+        """Doc."""
+        return ""
+
+    props = fn._tool_spec.parameters["properties"]
+    task = {
+        "type": "object",
+        "properties": {"role": {"type": "string"}, "priority": {"type": "integer"}},
+        "required": ["role"],
+    }
+
+    assert props["task"] == task
+    assert props["queue"] == {"type": "array", "items": task}
+    assert props["backup"] == task
+
+
+def test_a_dataclass_that_contains_itself_stops_at_the_first_level():
+    assert json_type(Tree) == {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "children": {"type": "array", "items": {}},
+        },
+        "required": ["name", "children"],
+    }
+
+
+def test_a_dataclass_with_an_unresolvable_field_stays_unconstrained():
+    @dataclass
+    class Broken:
+        value: "NotImportable"  # noqa: F821
+
+    assert json_type(Broken) == {}
 
 
 def test_register_refuses_to_shadow_a_different_tool_of_the_same_name():

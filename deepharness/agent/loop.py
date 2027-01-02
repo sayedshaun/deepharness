@@ -22,6 +22,7 @@ from deepharness.providers.base import (
 )
 
 from ..errors import (
+    AgentStopped,
     ConfigurationError,
     HumanInputRequired,
     OutputValidationError,
@@ -213,10 +214,17 @@ class Agent:
 
         The sub-agent inherits the caller's deps, so a delegated run keeps the
         database handle or tenant the parent was given.
+
+        One that stops without answering - out of steps, cut off, or paused for
+        a human - raises AgentStopped, which the calling agent reads as that
+        call's error. Its pause is reported, not passed on: the caller's own run
+        carries on.
         """
 
         async def call(input: str, ctx: Ctx) -> str:
             result = await self.arun(input, deps=ctx.deps)
+            if not result.answered:
+                raise AgentStopped(self._name, result)
             return result.output
 
         call.__name__ = name or self._name

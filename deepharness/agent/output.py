@@ -7,7 +7,7 @@ import typing
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from ..errors import ConfigurationError, OutputValidationError
-from ..tools import json_type
+from ..tools.toolbox import dataclass_schema
 
 FINAL_TOOL = "final_answer"
 """Name of the synthetic tool an agent offers when output= is set.
@@ -29,7 +29,7 @@ def final_tool_schema(output: type) -> dict[str, Any]:
             f"Deliver your final answer as {output.__name__}. "
             f"Call this once you have everything you need."
         ),
-        "parameters": dataclass_schema(output),
+        "parameters": output_schema(output),
     }
 
 
@@ -38,23 +38,14 @@ def find_final(response: Any) -> Any | None:
     return next((call for call in response.tool_calls if call.name == FINAL_TOOL), None)
 
 
-def dataclass_schema(output: type) -> dict[str, Any]:
-    """JSON Schema for a dataclass, reusing the same converter tools use."""
+def output_schema(output: type) -> dict[str, Any]:
+    """JSON Schema for an output= dataclass, from the same converter tools use."""
     if not dataclasses.is_dataclass(output):
         raise ConfigurationError(
             f"output= must be a dataclass, got {output!r}. Its fields describe "
             f"the shape the model must return and are validated on the way back"
         )
-    hints = typing.get_type_hints(output, include_extras=True)
-    properties: dict[str, Any] = {}
-    required: list[str] = []
-    for field in dataclasses.fields(output):
-        properties[field.name] = json_type(hints.get(field.name, Any))
-        if field.default is dataclasses.MISSING and (
-            field.default_factory is dataclasses.MISSING
-        ):
-            required.append(field.name)
-    return {"type": "object", "properties": properties, "required": required}
+    return dataclass_schema(output)
 
 
 def coerce(output: type, arguments: dict[str, Any]) -> Any:
