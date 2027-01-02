@@ -343,6 +343,37 @@ state = await agent.arun(state)
 The difference matters: an approval defers execution, a question substitutes a result. Use
 `pending.needs_approval` to tell them apart.
 
+## Delegating to other agents
+
+`as_tool()` turns an agent into a tool, so a lead agent can hand work to specialists:
+
+```python
+market = Agent(llm, name="market", system="You analyse market demand.")
+costs = Agent(llm, name="costs", system="You estimate costs.")
+
+lead = Agent(
+    llm,
+    system="Split the goal into independent tasks and delegate them in the same turn.",
+    tools=[
+        market.as_tool(description="Analyses demand."),
+        costs.as_tool(description="Estimates costs."),
+    ],
+)
+state = await lead.arun("Should a small bakery start home delivery?")
+```
+
+- **Each worker starts fresh.** It sees its own system prompt and the task the lead wrote, not the
+  lead's conversation. It does get the lead's [`deps`](tools.md#reaching-the-run-ctx).
+- **Workers called in one turn run at the same time.** Whether the lead calls them together is up
+  to the model. To always run them in parallel, have the lead return a plan and start the workers
+  yourself, as in [a lead agent and its workers](../examples.md#a-lead-agent-and-its-workers).
+- **A worker that stops without an answer is an error.** Out of steps, cut off, or paused for a
+  human, it raises `AgentStopped`, and the lead reads why. The pause is not passed on to the lead's
+  run, so keep tools that need approval on the lead, or give the worker's toolbox an
+  [`approve=`](#human-in-the-loop) callback.
+- **Usage is counted per agent.** The lead's `total_usage` and `Budget` leave its workers out; give
+  each worker its own `Budget`.
+
 ## Session persistence
 
 `state.to_dict()` turns a whole `AgentState` into JSON-able data and `AgentState.from_dict()`
