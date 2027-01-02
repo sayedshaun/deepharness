@@ -19,6 +19,8 @@ def get_weather(city: str) -> str:
 - Parameter types come from the annotations, including the shapes inside them: `list[int]`
   becomes an array of integers, `Literal["c", "f"]` and an `Enum` become an enum, `int | None`
   keeps its type (give it a default such as `= None` to make it optional), and `int | str` becomes an `anyOf`.
+- A dataclass becomes an object with its fields described, so the model knows what to send. The
+  function still receives plain dicts: build the dataclass yourself, as in `Task(**task)`.
 - An annotation that can't be described — an arbitrary class, `Any`, or none at all — is left
   unconstrained rather than mislabelled as a string. The model falls back on the parameter name
   and your docstring.
