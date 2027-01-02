@@ -186,6 +186,31 @@ would have to cross that node's box, which would read as an edge that does not e
 than draw a lie it falls back to `(not drawn: no clear margin)` in the notes. And a wide wave
 produces a wide drawing — there is no wrapping or truncation to fit a terminal.
 
+### Mermaid
+
+`executor.mermaid()` returns the same graph as [Mermaid](https://mermaid.js.org) text, which
+GitHub draws as a picture. It has neither of those limits, so use it for a large graph, or to
+put one in a README or a pull request:
+
+```python
+print(graph.build().mermaid())
+```
+
+```text
+flowchart TD
+    n0(["load_rubric"])
+    n1(["draft"])
+    n2["critique"]
+    n3(["publish"])
+    n0 --> n2
+    n1 --> n2
+    n2 -->|"conditional"| n3
+    n2 -.->|"needs_work"| n1
+```
+
+Paste it into a fenced block marked `mermaid`. Rounded nodes are `start` or `end` nodes, a
+labelled arrow is a conditional edge, and a dotted arrow is a loop.
+
 ## Watching a run
 
 `executor.run()` is silent until it returns. `astream_events()` runs the graph the same way and

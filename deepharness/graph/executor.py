@@ -19,6 +19,7 @@ from .builder import Condition, NodeSpec
 from .checkpoint import Checkpoint, Checkpointer, _Answers, _answers, _Interrupted
 from .diagram import to_text
 from .events import GraphEvent, GraphFinished, NodeFinished, NodeStarted
+from .mermaid import to_mermaid
 
 Loop = tuple[str, str, Condition | None, frozenset[str]]
 """(source, target, condition, body) - see Graph.connect(loop=True)."""
@@ -78,6 +79,14 @@ class Executor:
         caller's business, not this object's.
         """
         return to_text(self._nodes, self._predecessors, self._loops)
+
+    def mermaid(self) -> str:
+        """The graph as a Mermaid flowchart, which GitHub and many docs tools draw.
+
+        Returns the text alone, without a ```mermaid fence, so it can also go
+        into a .mmd file or a Mermaid editor as it is.
+        """
+        return to_mermaid(self._nodes, self._predecessors, self._loops)
 
     async def run(
         self,

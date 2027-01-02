@@ -391,6 +391,7 @@ Graph(state_type: type)
 async def run(state: Any = None, *, run_id: str | None = None, resume: Any = ..., max_steps: int = 50) -> Any
 async def astream_events(state: Any = None, *, run_id: str | None = None, resume: Any = ..., max_steps: int = 50) -> AsyncIterator[GraphEvent]
 def diagram() -> str
+def mermaid() -> str
 ```
 
 Omitting `state` builds one from the type the `Graph` was declared with, so a state whose
@@ -418,6 +419,10 @@ raises cancels the others in its wave. The events are importable from `deepharne
 wave, `═` for start and end nodes, `▽` for a conditional edge, and back-edges routed up the
 right margin. It returns the string rather than printing it. See
 [Seeing the shape](../guide/graph.md#seeing-the-shape).
+
+`mermaid()` returns the graph as Mermaid flowchart text, without a code fence: rounded `start`
+and `end` nodes, arrows labelled with their condition's name, and dotted arrows for loops. See
+[Mermaid](../guide/graph.md#mermaid).
 
 ### `interrupt`
 
