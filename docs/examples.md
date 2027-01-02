@@ -351,6 +351,65 @@ state = asyncio.run(editor.arun("What is the capital of Norway?"))
 print(state.output)
 ```
 
+## A lead agent and its workers
+
+The lead splits a goal into independent tasks, a new agent works on each one at the same time, and
+a writer combines their reports:
+
+```python
+import asyncio
+from dataclasses import dataclass
+
+from deepharness import Agent, OpenAI
+
+llm = OpenAI("gpt-4o-mini")
+
+
+@dataclass
+class Task:
+    role: str
+    instructions: str
+
+
+@dataclass
+class Plan:
+    tasks: list[Task]
+
+
+lead = Agent(
+    llm,
+    system=(
+        "Split the goal into two to four independent tasks, each for a different "
+        "specialist. A specialist sees only its own instructions, so include "
+        "everything it needs."
+    ),
+    output=Plan,
+)
+writer = Agent(llm, system="Combine the reports into a short recommendation.")
+
+
+async def work(task: Task) -> str:
+    worker = Agent(llm, system=f"You are a {task.role}. Answer in under 80 words.")
+    state = await worker.arun(task.instructions)
+    report = state.output if state.answered else f"No report: {state.stop_reason}"
+    return f"## {task.role}\n{report}"
+
+
+async def main(goal: str) -> None:
+    plan = await lead.arun(goal)
+    if not plan.answered:
+        raise RuntimeError(f"no plan: {plan.stop_reason}")
+    reports = await asyncio.gather(*map(work, plan.output.tasks))
+    state = await writer.arun(f"Goal: {goal}\n\n" + "\n\n".join(reports))
+    print(state.output)
+
+
+asyncio.run(main("Should a small bakery in Oslo start home delivery?"))
+```
+
+Use this when the tasks don't depend on each other. To let the model decide whether to delegate at
+all, give the lead its workers [as tools](guide/agents.md#delegating-to-other-agents).
+
 ## Tools from an MCP server
 
 ```python
