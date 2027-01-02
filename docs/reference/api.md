@@ -180,6 +180,16 @@ What `astream_events()`/`stream_events()` emit.
 | `ThinkingDelta` | `text: str` | As the model's reasoning arrives, kept apart from the answer. |
 | `Finished` | `state: AgentState` | Once, last, carrying the run's result. |
 
+### `AgentStopped`
+
+```python
+AgentStopped(agent_name: str, state: AgentState)
+```
+
+Raised by an agent wrapped with `as_tool()` when it stops without an answer. The message says why,
+and `state` is the whole run. Inside an `Agent` it reaches the model as that call's error.
+Importable from `deepharness.errors`.
+
 ### `TokenBudgetExceeded`
 
 ```python
