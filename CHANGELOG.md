@@ -12,6 +12,11 @@ breaking change raises the minor version.
 
 ### Fixed
 
+- An agent used through `as_tool()` raises the new `AgentStopped` when it stops without an
+  answer, and the calling agent reads why. Before, one that ran out of steps or paused for
+  approval looked like an empty reply, and one cut off mid-answer looked complete.
+- Nested dataclasses in `output=` types and tool parameters are described to the model. Before,
+  a `list[Task]` was sent as a list of anything, so the model had to guess the field names.
 - `Graph.connect()` raises `ConfigurationError` for an `async` condition. Its coroutine was
   never awaited and counted as true, so the edge was always taken.
 - `Executor.diagram()` spells out edges whose lines merge in the drawing, such as two that
