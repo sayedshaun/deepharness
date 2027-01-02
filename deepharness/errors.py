@@ -3,9 +3,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .agent.state import AgentState
     from .providers.base import TokenUsage
 
 __all__ = [
+    "AgentStopped",
     "ConcurrentUpdateError",
     "ConfigurationError",
     "DeepHarnessError",
@@ -92,6 +94,29 @@ class HumanInputRequired(DeepHarnessError):
     def __init__(self, question: str):
         self.question = question
         super().__init__(question)
+
+
+class AgentStopped(DeepHarnessError):
+    """Raised by an as_tool() agent that stopped before it had an answer.
+
+    Returning its output instead would show the calling agent an empty or
+    cut-off reply as if it were complete, and lose any approval it was waiting
+    for. `state` is the whole run, so a caller that catches this can resume it.
+    """
+
+    def __init__(self, agent_name: str, state: AgentState):
+        self.agent_name = agent_name
+        self.state = state
+        message = f"agent {agent_name!r} stopped without an answer: {state.stop_reason}"
+        for pending in state.paused:
+            message += (
+                f"; waiting for approval to call {pending.name}"
+                if pending.needs_approval
+                else f"; {pending.name} asks: {pending.question}"
+            )
+        if state.output:
+            message += f"; partial output: {state.output}"
+        super().__init__(message)
 
 
 class ExecutionError(DeepHarnessError):
