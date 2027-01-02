@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import enum
 import inspect
 import types
@@ -151,20 +152,43 @@ def json_type(annotation: Any) -> dict[str, Any]:
     nothing leaves the model to infer from the name and docstring, while
     defaulting it to "string" would tell the model something false.
     """
+    return _describe(annotation, ())
+
+
+def dataclass_schema(cls: type, inside: tuple[type, ...] = ()) -> dict[str, Any]:
+    """JSON Schema for a dataclass's fields, nested dataclasses included.
+
+    `inside` holds the dataclasses already being described, so one that
+    contains itself ends as unconstrained instead of recursing forever.
+    """
+    hints = typing.get_type_hints(cls, include_extras=True)
+    inside = (*inside, cls)
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    for field in dataclasses.fields(cls):
+        properties[field.name] = _describe(hints.get(field.name, Any), inside)
+        if field.default is dataclasses.MISSING and (
+            field.default_factory is dataclasses.MISSING
+        ):
+            required.append(field.name)
+    return {"type": "object", "properties": properties, "required": required}
+
+
+def _describe(annotation: Any, inside: tuple[type, ...]) -> dict[str, Any]:
     origin = get_origin(annotation)
 
     if origin is Annotated:
-        return json_type(get_args(annotation)[0])
+        return _describe(get_args(annotation)[0], inside)
     if origin is Literal:
         return {"enum": list(get_args(annotation))}
     if origin is Union or origin is types.UnionType:
         variants = [a for a in get_args(annotation) if a is not _NONE]
         if len(variants) == 1:  # Optional[X] is just X, minus the requirement
-            return json_type(variants[0])
-        return {"anyOf": [json_type(a) for a in variants]}
+            return _describe(variants[0], inside)
+        return {"anyOf": [_describe(a, inside) for a in variants]}
     if origin in (list, set, frozenset, tuple):
         args = get_args(annotation)
-        return {"type": "array", "items": json_type(args[0]) if args else {}}
+        return {"type": "array", "items": _describe(args[0], inside) if args else {}}
     if origin is dict:
         return {"type": "object"}
 
@@ -175,6 +199,11 @@ def json_type(annotation: Any) -> dict[str, Any]:
             return {"enum": [member.value for member in annotation]}
         if annotation is dict:
             return {"type": "object"}
+        if dataclasses.is_dataclass(annotation) and annotation not in inside:
+            try:
+                return dataclass_schema(annotation, inside)
+            except NameError:
+                return {}  # a field's type is not importable from its module
     return {}
 
 
